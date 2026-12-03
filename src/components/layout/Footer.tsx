@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Script from 'next/script';
 import {
     MapPin,
     Phone,
@@ -13,10 +14,10 @@ import {
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { CUSTOMER_CARE_WHATSAPP_DISPLAY, CUSTOMER_CARE_WHATSAPP_URL } from '@/lib/customerCare';
+import { CUSTOMER_CARE_WHATSAPP_DISPLAY, CUSTOMER_CARE_WHATSAPP_URL, ANNA_CHAT_URL } from '@/lib/customerCare';
 
 /** Only ship links that resolve to real storefront routes (no dead /under-construction stubs). */
-const FOOTER_LINKS: Record<string, Array<{ label: string; href: string }>> = {
+const FOOTER_LINKS: Record<string, Array<{ label: string; href: string; chat?: boolean }>> = {
     information: [
         { label: 'Become a Supplier', href: '/vendor/register' },
         { label: 'Our Suppliers', href: '/vendors' },
@@ -27,7 +28,8 @@ const FOOTER_LINKS: Record<string, Array<{ label: string; href: string }>> = {
     ],
     support: [
         { label: 'Help Center', href: 'mailto:sales@horeca1.com' },
-        { label: 'Contact Us', href: 'mailto:sales@horeca1.com' },
+        // Contact Us opens Anna (the chat pop-up from ANNA_CHAT_URL). If Anna is switched off or unreachable the link goes to customer-care WhatsApp.
+        { label: 'Contact Us', href: CUSTOMER_CARE_WHATSAPP_URL, chat: true },
         { label: 'Order Lists', href: '/order-lists' },
     ],
     account: [
@@ -60,6 +62,8 @@ export function Footer() {
     if (pathname !== '/') return null;
 
     return (
+        <>
+            <Script src={`${ANNA_CHAT_URL}/embed.js`} strategy="lazyOnload" />
         <footer className={cn(
             "w-full bg-white relative overflow-hidden pb-20 lg:pb-0"
         )}>
@@ -140,7 +144,17 @@ export function Footer() {
                                 </li>
                                 {FOOTER_LINKS.support.map((link) => (
                                     <li key={link.href + link.label}>
-                                        {link.href.startsWith('mailto:') ? (
+                                        {link.chat ? (
+                                            <a
+                                                href={link.href}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                data-horeca1-chat
+                                                className="text-[14px] text-[#7C7C7C] hover:text-primary transition-colors"
+                                            >
+                                                {link.label}
+                                            </a>
+                                        ) : link.href.startsWith('mailto:') ? (
                                             <a href={link.href} className="text-[14px] text-[#7C7C7C] hover:text-primary transition-colors">
                                                 {link.label}
                                             </a>
@@ -204,5 +218,6 @@ export function Footer() {
                 </div>
             </div>
         </footer>
+        </>
     );
 }
