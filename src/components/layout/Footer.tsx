@@ -63,7 +63,7 @@ export function Footer() {
 
     return (
         <>
-            <Script src={`${ANNA_CHAT_URL}/embed.js`} strategy="lazyOnload" />
+            <Script src={`${ANNA_CHAT_URL}/embed.js`} strategy="afterInteractive" />
         <footer className={cn(
             "w-full bg-white relative overflow-hidden pb-20 lg:pb-0"
         )}>
