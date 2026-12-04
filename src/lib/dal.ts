@@ -697,6 +697,12 @@ export const dal = {
   },
 
   products: {
+    /** One approved product in the storefront shape. The Anna chat bridge uses it to add a line through the normal cart. */
+    async getById(id: string) {
+      const data = await apiFetch<Record<string, unknown>>(`/api/v1/products/${encodeURIComponent(id)}`);
+      return toVendorProduct(data);
+    },
+
     /** Featured deals — products with a real discount (promo < base, or base < MRP). */
     async deals(options?: { pincode?: string; limit?: number }) {
       const params = new URLSearchParams();
