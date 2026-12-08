@@ -1,0 +1,165 @@
+// Express pay link: lets Anna (or a salesperson, or an employee sharing with the owner) turn a list of products into draft POs and a
+// single-use pay link. Orders are priced and checked by OrderService; nothing is reserved or notified until the payer taps Pay.
+import crypto from 'crypto';
+import { prisma } from '@/lib/prisma';
+import { redis } from '@/lib/redis';
+import { storeDisplayName } from '@/lib/storeDisplayName';
+import { Errors } from '@/middleware/errorHandler';
+import { phoneLookupVariants } from '@/lib/phone';
+import { loadActiveContext } from '@/lib/activeContext';
+import { loadNextDeliveryDate } from '@/modules/delivery/loadNextDeliveryDate';
+import { toLocalYmd } from '@/modules/delivery/nextDeliveryDate';
+import { orderService, type OrderContext } from '@/modules/order/order.service';
+import { PaymentService } from '@/modules/payment/payment.service';
+
+const TTL_SECONDS = 24 * 60 * 60;
+const KEY = (token: string) => `expresspay:${token}`;
+const paymentService = new PaymentService();
+
+export interface ExpressLineInput { productId: string; quantity: number }
+
+interface ExpressRecord {
+  userId: string;
+  ctx: OrderContext;
+  orderIds: string[];
+  status: 'open' | 'paid';
+  createdAt: string;
+}
+
+export interface ExpressLinkView {
+  token: string;
+  status: 'open' | 'paid';
+  customer: string;
+  total: number;
+  orders: Array<{
+    orderId: string;
+    orderNumber: string;
+    vendor: string;
+    subtotal: number;
+    total: number;
+    deliveryDate: string | null;
+    lines: Array<{ productId: string; name: string; packSize: string | null; quantity: number; unitPrice: number; lineTotal: number }>;
+  }>;
+}
+
+async function readRecord(token: string): Promise<ExpressRecord> {
+  const raw = await redis.get(KEY(token));
+  if (!raw) throw Errors.notFound('Pay link (it may have expired)');
+  return JSON.parse(raw) as ExpressRecord;
+}
+
+async function view(token: string, rec: ExpressRecord): Promise<ExpressLinkView> {
+  const orders = await prisma.order.findMany({
+    where: { id: { in: rec.orderIds }, userId: rec.userId },
+    include: { items: true, vendor: { select: { displayName: true, businessName: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  const user = await prisma.user.findUnique({ where: { id: rec.userId }, select: { businessName: true, fullName: true } });
+  return {
+    token,
+    status: rec.status,
+    customer: user?.businessName || user?.fullName || '',
+    total: orders.reduce((s, o) => s + Number(o.totalAmount), 0),
+    orders: orders.map((o) => ({
+      orderId: o.id,
+      orderNumber: o.orderNumber,
+      vendor: storeDisplayName(o.vendor),
+      subtotal: Number(o.subtotal),
+      total: Number(o.totalAmount),
+      deliveryDate: o.deliveryDate ? o.deliveryDate.toISOString().slice(0, 10) : null,
+      lines: o.items.map((i) => ({
+        productId: i.productId,
+        name: i.productName,
+        packSize: i.packSize ?? null,
+        quantity: i.quantity,
+        unitPrice: Number(i.unitPrice),
+        lineTotal: Number(i.totalPrice),
+      })),
+    })),
+  };
+}
+
+export class ExpressService {
+  /** Create draft POs (one per vendor) for the customer who owns `mobile` and return a single-use pay link token. */
+  async createLink(input: { mobile: string; lines: ExpressLineInput[] }): Promise<ExpressLinkView> {
+    const variants = phoneLookupVariants(input.mobile);
+    if (variants.length === 0) throw Errors.badRequest('Invalid mobile number');
+    const user = await prisma.user.findFirst({ where: { phone: { in: variants } }, select: { id: true } });
+    if (!user) throw Errors.notFound('Customer account for this mobile');
+
+    const active = await loadActiveContext(user.id, null, null);
+    if (!active || !active.activeOutletId) throw Errors.badRequest('Customer has no saved delivery address');
+    const ctx: OrderContext = { userId: user.id, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
+
+    const wanted = new Map<string, number>();
+    for (const l of input.lines) {
+      if (l.quantity > 0) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + Math.floor(l.quantity));
+    }
+    if (wanted.size === 0) throw Errors.badRequest('No items to order');
+
+    const products = await prisma.product.findMany({
+      where: { id: { in: [...wanted.keys()] } },
+      select: { id: true, vendorId: true },
+    });
+    if (products.length !== wanted.size) throw Errors.badRequest('Some products are no longer available');
+
+    const outlet = await prisma.outlet.findUnique({ where: { id: ctx.outletId }, select: { pincode: true } });
+    const byVendor = new Map<string, Array<{ productId: string; quantity: number }>>();
+    for (const p of products) {
+      if (!p.vendorId) throw Errors.badRequest('A product has no supplier');
+      const arr = byVendor.get(p.vendorId) ?? [];
+      arr.push({ productId: p.id, quantity: wanted.get(p.id) ?? 0 });
+      byVendor.set(p.vendorId, arr);
+    }
+
+    const vendorOrders = [];
+    for (const [vendorId, items] of byVendor) {
+      const next = outlet?.pincode ? await loadNextDeliveryDate({ vendorId, pincode: outlet.pincode }) : null;
+      vendorOrders.push({
+        vendorId,
+        items,
+        deliveryMode: 'supplier_delivery' as const,
+        deliveryDate: next ? toLocalYmd(next) : null,
+      });
+    }
+
+    const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
+    const token = crypto.randomBytes(24).toString('base64url');
+    const rec: ExpressRecord = {
+      userId: user.id,
+      ctx,
+      orderIds: created.orders.map((o) => o.id),
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
+    return view(token, rec);
+  }
+
+  async preview(token: string): Promise<ExpressLinkView> {
+    return view(token, await readRecord(token));
+  }
+
+  /** Submit the drafts (checks stock, MOV, cutoff; reserves; notifies the supplier) and open the Razorpay order. Safe to call again. */
+  async startPayment(token: string) {
+    const rec = await readRecord(token);
+    if (rec.status === 'paid') throw Errors.badRequest('This pay link has already been paid');
+    const orders = await prisma.order.findMany({ where: { id: { in: rec.orderIds }, userId: rec.userId }, select: { id: true, status: true } });
+    if (orders.length !== rec.orderIds.length) throw Errors.notFound('Order');
+    for (const o of orders) {
+      if (o.status === 'draft') await orderService.submitDraft(o.id, rec.ctx, 'online');
+    }
+    const result = await paymentService.initiate(rec.orderIds, rec.userId);
+    return result;
+  }
+
+  async confirmPayment(token: string, razorpayOrderId: string, razorpayPaymentId: string, razorpaySignature: string) {
+    const rec = await readRecord(token);
+    const linked = await prisma.payment.count({ where: { razorpayOrderId, orderId: { in: rec.orderIds } } });
+    if (linked !== rec.orderIds.length) throw Errors.forbidden('This payment does not belong to this pay link');
+    const result = await paymentService.verify(razorpayOrderId, razorpayPaymentId, razorpaySignature, rec.userId);
+    rec.status = 'paid';
+    await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
+    return result;
+  }
+}
