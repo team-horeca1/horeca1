@@ -10,6 +10,7 @@ import { loadActiveContext } from '@/lib/activeContext';
 import { loadNextDeliveryDate } from '@/modules/delivery/loadNextDeliveryDate';
 import { toLocalYmd } from '@/modules/delivery/nextDeliveryDate';
 import { orderService, type OrderContext } from '@/modules/order/order.service';
+import { pickCheapest, type Swap } from '@/modules/express/cheapest';
 import { PaymentService } from '@/modules/payment/payment.service';
 
 const TTL_SECONDS = 24 * 60 * 60;
@@ -29,6 +30,7 @@ interface ExpressRecord {
 
 export interface ExpressLinkView {
   token: string;
+  swaps?: Swap[];
   status: 'open' | 'paid';
   customer: string;
   total: number;
@@ -93,11 +95,20 @@ export class ExpressService {
     await this.clearOpenDrafts(user.id);
     const ctx: OrderContext = { userId: user.id, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
 
-    const wanted = new Map<string, number>();
+    const requested = new Map<string, number>();
     for (const l of input.lines) {
-      if (l.quantity > 0) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + Math.floor(l.quantity));
+      if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
     }
-    if (wanted.size === 0) throw Errors.badRequest('No items to order');
+    if (requested.size === 0) throw Errors.badRequest('No items to order');
+
+    const outletRow = await prisma.outlet.findUnique({ where: { id: ctx.outletId }, select: { pincode: true, city: true, state: true } });
+    // Cheapest supplier per product (same master product, serves this pincode, in stock, supplier minimum still met).
+    const picked = await pickCheapest(
+      [...requested].map(([productId, quantity]) => ({ productId, quantity })),
+      { userId: user.id, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
+    );
+    const wanted = new Map<string, number>();
+    for (const l of picked.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
 
     const products = await prisma.product.findMany({
       where: { id: { in: [...wanted.keys()] } },
@@ -105,7 +116,7 @@ export class ExpressService {
     });
     if (products.length !== wanted.size) throw Errors.badRequest('Some products are no longer available');
 
-    const outlet = await prisma.outlet.findUnique({ where: { id: ctx.outletId }, select: { pincode: true } });
+    const outlet = outletRow;
     const byVendor = new Map<string, Array<{ productId: string; quantity: number }>>();
     for (const p of products) {
       if (!p.vendorId) throw Errors.badRequest('A product has no supplier');
@@ -137,7 +148,7 @@ export class ExpressService {
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
     await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
     await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
-    return view(token, rec);
+    return { ...(await view(token, rec)), swaps: picked.swaps };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
