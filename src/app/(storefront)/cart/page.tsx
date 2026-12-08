@@ -459,9 +459,8 @@ export default function CartPage() {
 
                 const { razorpay_order_id, amount, currency, key_id } = initiateData.data;
 
-                const description = createdOrders.length === 1
-                    ? `Order ${createdOrders[0].orderNumber}`
-                    : `${createdOrders.length} orders · ${createdOrders[0].orderNumber} +${createdOrders.length - 1}`;
+                // Every order number goes into the Razorpay payment description, so the payments list shows which orders a payment covers.
+                const description = `Horeca1 ${createdOrders.map((o) => o.orderNumber).join(', ')}`.slice(0, 250);
 
                 const payment = await openRazorpayPopup({
                     key: key_id,
