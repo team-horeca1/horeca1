@@ -126,6 +126,12 @@ export class PaymentService {
       amount: Math.round(totalAmount * 100), // paise
       currency: 'INR',
       receipt,
+      // Notes travel with the payment in the Razorpay dashboard and exports, so a payment can be matched to every Horeca1 order it covers
+      // (the receipt holds only the first order number when one checkout spans several suppliers). Razorpay allows 256 characters per value.
+      notes: {
+        order_numbers: orders.map((o) => o.orderNumber).join(', ').slice(0, 250),
+        order_count: String(orders.length),
+      },
       ...razorpayOrderOfferFields(),
       ...razorpayOrderCaptureFields(),
     } as Parameters<ReturnType<typeof getRazorpay>['orders']['create']>[0]);
