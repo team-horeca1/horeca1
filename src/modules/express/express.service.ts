@@ -14,6 +14,7 @@ import { PaymentService } from '@/modules/payment/payment.service';
 
 const TTL_SECONDS = 24 * 60 * 60;
 const KEY = (token: string) => `expresspay:${token}`;
+const DRAFTS = (userId: string) => `expresspay:drafts:${userId}`;
 const paymentService = new PaymentService();
 
 export interface ExpressLineInput { productId: string; quantity: number }
@@ -89,6 +90,7 @@ export class ExpressService {
 
     const active = await loadActiveContext(user.id, null, null);
     if (!active || !active.activeOutletId) throw Errors.badRequest('Customer has no saved delivery address');
+    await this.clearOpenDrafts(user.id);
     const ctx: OrderContext = { userId: user.id, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
 
     const wanted = new Map<string, number>();
@@ -133,7 +135,23 @@ export class ExpressService {
       createdAt: new Date().toISOString(),
     };
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
+    await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
+    await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
     return view(token, rec);
+  }
+
+  /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
+  private async clearOpenDrafts(userId: string) {
+    const ids = await redis.smembers(DRAFTS(userId));
+    for (const id of ids) {
+      try {
+        const stillDraft = await prisma.order.findFirst({ where: { id, userId, status: 'draft' }, select: { id: true } });
+        if (stillDraft) await orderService.delete(id, userId);
+      } catch (err) {
+        console.error('[Express] Could not clear an old draft:', err);
+      }
+    }
+    await redis.del(DRAFTS(userId));
   }
 
   async preview(token: string): Promise<ExpressLinkView> {
