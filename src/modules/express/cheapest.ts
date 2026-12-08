@@ -23,7 +23,7 @@ async function vendorOutlet(vendorId: string): Promise<string | null> {
 async function unitPrice(productId: string, vendorId: string, quantity: number, customer: CustomerContext): Promise<number | null> {
   try {
     const r = await resolveUnitPrice({ productId, vendorId, quantity, customer });
-    return r.excluded ? null : Number(r.unitPrice);
+    return (r as { excluded?: boolean }).excluded ? null : Number(r.unitPrice);
   } catch {
     return null;
   }
