@@ -378,6 +378,7 @@ export default function CustomersPage() {
                         >
                             <Upload size={16} /> Import Customers
                         </button>
+                        <Link href="/admin/quick-order-import" className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Upload size={16} /> Import lists</Link>
                         <button
                             onClick={() => setShowAddModal(true)}
                             className="h-[44px] px-5 bg-[#6B1D2E] text-white rounded-[12px] text-[13px] font-bold hover:bg-[#5A1926] active:scale-95 transition-all shadow-md shadow-[#6B1D2E]/10 flex items-center gap-2 shrink-0"
