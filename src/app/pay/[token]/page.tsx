@@ -40,7 +40,8 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
         amount: body.data.amount,
         currency: body.data.currency,
         order_id: body.data.razorpay_order_id,
-        description: 'Horeca1 order',
+        // The description is stored on the Razorpay payment, so the dashboard shows which Horeca1 orders this payment covers.
+        description: `Horeca1 ${(view?.orders ?? []).map((o) => o.orderNumber).join(', ')}`.slice(0, 250),
       });
       const vr = await fetch(`/api/v1/express/${token}/verify`, {
         method: 'POST',
