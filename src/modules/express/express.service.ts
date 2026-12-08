@@ -163,3 +163,54 @@ export class ExpressService {
     return result;
   }
 }
+
+export interface ExpressListLine {
+  productId: string;
+  vendorId: string;
+  vendor: string;
+  name: string;
+  packSize: string | null;
+  quantity: number;
+  unitPrice: number | null;
+  inStock: boolean;
+}
+export interface ExpressList { listId: string; name: string; lines: ExpressListLine[] }
+
+/** The customer's Quick Order Lists (multi-vendor, with default quantities) for Anna to turn into a PO. Read only. */
+export async function readCustomerLists(mobile: string): Promise<ExpressList[]> {
+  const variants = phoneLookupVariants(mobile);
+  if (variants.length === 0) throw Errors.badRequest('Invalid mobile number');
+  const user = await prisma.user.findFirst({ where: { phone: { in: variants } }, select: { id: true } });
+  if (!user) throw Errors.notFound('Customer account for this mobile');
+  const active = await loadActiveContext(user.id, null, null);
+  if (!active) throw Errors.badRequest('Customer has no active business account');
+  const lists = await prisma.quickOrderList.findMany({
+    where: { businessAccountId: active.activeBusinessAccountId },
+    orderBy: { updatedAt: 'desc' },
+    include: {
+      items: {
+        orderBy: { sortOrder: 'asc' },
+        include: {
+          product: { select: { id: true, name: true, packSize: true, basePrice: true, isActive: true } },
+          vendor: { select: { id: true, displayName: true, businessName: true } },
+        },
+      },
+    },
+  });
+  return lists.map((l) => ({
+    listId: l.id,
+    name: l.name,
+    lines: l.items
+      .filter((i) => i.product.isActive && i.defaultQty > 0)
+      .map((i) => ({
+        productId: i.productId,
+        vendorId: i.vendorId,
+        vendor: storeDisplayName(i.vendor),
+        name: i.product.name,
+        packSize: i.product.packSize ?? null,
+        quantity: i.defaultQty,
+        unitPrice: i.product.basePrice == null ? null : Number(i.product.basePrice),
+        inStock: true,
+      })),
+  }));
+}
