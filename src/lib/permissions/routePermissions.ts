@@ -30,6 +30,7 @@ const ADMIN_EXTRA: RouteRule[] = [
   { prefix: '/admin/vendors', perm: 'vendors.view' },
   { prefix: '/admin/brands', perm: 'brands.view' },
   { prefix: '/admin/customers', perm: 'customers.view' },
+  { prefix: '/admin/quick-order-import', perm: 'users.create' },
   { prefix: '/admin/orders', perm: 'orders.view' },
   { prefix: '/admin/returns', perm: 'orders.view' },
   { prefix: '/admin/categories', perm: 'products.view' },
