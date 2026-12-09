@@ -14,14 +14,12 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   const { token } = use(params);
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/v1/express/${token}`, { cache: 'no-store' });
     const body = (await res.json()) as Envelope<View>;
     if (body.success && body.data) setView(body.data);
-    else if (body.error?.code === 'NOT_FOUND') setExpired(true);
     else setError(body.error?.message ?? 'This pay link is not available.');
   }, [token]);
 
@@ -59,42 +57,6 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
       setBusy(false);
     }
   };
-
-  const reorder = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/v1/express/${token}/renew`, { method: 'POST' });
-      const body = (await res.json()) as Envelope<{ token: string }>;
-      if (!body.success || !body.data) {
-        setError(body.error?.message ?? 'Could not prepare your order. Please try again.');
-        return;
-      }
-      window.location.assign(`/pay/${body.data.token}`);
-    } catch {
-      setError('Could not prepare your order. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!view && expired) {
-    return (
-      <main className="mx-auto max-w-[40rem] p-[clamp(1rem,4vw,2rem)] text-center">
-        <h1 className="text-[clamp(1.25rem,3vw+0.5rem,1.75rem)] font-bold text-gray-900">This link has expired</h1>
-        <p className="mt-2 text-gray-600">Tap Re-order to get today&apos;s order with a fresh payment link.</p>
-        {error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button
-          type="button"
-          onClick={reorder}
-          disabled={busy}
-          className="mt-4 w-full rounded-2xl bg-[#6B1D2E] p-[clamp(0.9rem,2vw,1.1rem)] font-bold text-white disabled:opacity-60"
-        >
-          {busy ? 'Please wait...' : 'Re-order'}
-        </button>
-      </main>
-    );
-  }
 
   if (!view) {
     return <div className="p-[clamp(1rem,4vw,2rem)] text-center text-gray-600">{error ?? 'Loading your order...'}</div>;

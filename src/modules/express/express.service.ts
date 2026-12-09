@@ -16,9 +16,6 @@ import { PaymentService } from '@/modules/payment/payment.service';
 const TTL_SECONDS = 24 * 60 * 60;
 const KEY = (token: string) => `expresspay:${token}`;
 const DRAFTS = (userId: string) => `expresspay:drafts:${userId}`;
-// Kept after the pay link itself has expired, so the customer can tap Re-order on the dead link and get a fresh one for the same items.
-const RENEW = (token: string) => `expresspay:renew:${token}`;
-const RENEW_TTL_SECONDS = 7 * 24 * 60 * 60;
 const paymentService = new PaymentService();
 
 export interface ExpressLineInput { productId: string; quantity: number }
@@ -29,13 +26,6 @@ interface ExpressRecord {
   orderIds: string[];
   status: 'open' | 'paid';
   createdAt: string;
-}
-
-interface RenewRecord {
-  userId: string;
-  lines: ExpressLineInput[];
-  paid: boolean;
-  renewedTo?: string;
 }
 
 export interface ExpressLinkView {
@@ -99,17 +89,14 @@ export class ExpressService {
     if (variants.length === 0) throw Errors.badRequest('Invalid mobile number');
     const user = await prisma.user.findFirst({ where: { phone: { in: variants } }, select: { id: true } });
     if (!user) throw Errors.notFound('Customer account for this mobile');
-    return this.createLinkForUser(user.id, input.lines);
-  }
 
-  private async createLinkForUser(userId: string, lines: ExpressLineInput[]): Promise<ExpressLinkView> {
-    const active = await loadActiveContext(userId, null, null);
+    const active = await loadActiveContext(user.id, null, null);
     if (!active || !active.activeOutletId) throw Errors.badRequest('Customer has no saved delivery address');
-    await this.clearOpenDrafts(userId);
-    const ctx: OrderContext = { userId, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
+    await this.clearOpenDrafts(user.id);
+    const ctx: OrderContext = { userId: user.id, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
 
     const requested = new Map<string, number>();
-    for (const l of lines) {
+    for (const l of input.lines) {
       if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
     }
     if (requested.size === 0) throw Errors.badRequest('No items to order');
@@ -118,7 +105,7 @@ export class ExpressService {
     // Cheapest supplier per product (same master product, serves this pincode, in stock, supplier minimum still met).
     const picked = await pickCheapest(
       [...requested].map(([productId, quantity]) => ({ productId, quantity })),
-      { userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
+      { userId: user.id, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
     );
     const wanted = new Map<string, number>();
     for (const l of picked.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
@@ -152,42 +139,16 @@ export class ExpressService {
     const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
     const token = crypto.randomBytes(24).toString('base64url');
     const rec: ExpressRecord = {
-      userId,
+      userId: user.id,
       ctx,
       orderIds: created.orders.map((o) => o.id),
       status: 'open',
       createdAt: new Date().toISOString(),
     };
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
-    await redis.sadd(DRAFTS(userId), ...rec.orderIds);
-    await redis.expire(DRAFTS(userId), 7 * 24 * 60 * 60);
-    const renew: RenewRecord = { userId, lines: [...requested].map(([productId, quantity]) => ({ productId, quantity })), paid: false };
-    await redis.set(RENEW(token), JSON.stringify(renew), 'EX', RENEW_TTL_SECONDS);
+    await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
+    await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
     return { ...(await view(token, rec)), swaps: picked.swaps };
-  }
-
-  /**
-   * Re-order from an expired pay link: same items, priced and stock-checked afresh, new draft POs, new single-use link.
-   * A link that is still live (or was already renewed) returns its live token; a paid one is refused.
-   */
-  async renew(token: string): Promise<{ token: string }> {
-    const live = await redis.get(KEY(token));
-    if (live) {
-      if ((JSON.parse(live) as ExpressRecord).status === 'paid') throw Errors.badRequest('This order is already paid. Thank you.');
-      return { token };
-    }
-    const raw = await redis.get(RENEW(token));
-    if (!raw) throw Errors.notFound('Order to re-order');
-    const prev = JSON.parse(raw) as RenewRecord;
-    if (prev.paid) throw Errors.badRequest('This order is already paid. Thank you.');
-    if (prev.renewedTo) {
-      const next = await redis.get(KEY(prev.renewedTo));
-      if (next && (JSON.parse(next) as ExpressRecord).status === 'open') return { token: prev.renewedTo };
-    }
-    const fresh = await this.createLinkForUser(prev.userId, prev.lines);
-    prev.renewedTo = fresh.token;
-    await redis.set(RENEW(token), JSON.stringify(prev), 'EX', RENEW_TTL_SECONDS);
-    return { token: fresh.token };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
@@ -228,12 +189,6 @@ export class ExpressService {
     const result = await paymentService.verify(razorpayOrderId, razorpayPaymentId, razorpaySignature, rec.userId);
     rec.status = 'paid';
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
-    const renewRaw = await redis.get(RENEW(token));
-    if (renewRaw) {
-      const renew = JSON.parse(renewRaw) as RenewRecord;
-      renew.paid = true;
-      await redis.set(RENEW(token), JSON.stringify(renew), 'EX', RENEW_TTL_SECONDS);
-    }
     return result;
   }
 }
