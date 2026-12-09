@@ -16,6 +16,7 @@ import { PaymentService } from '@/modules/payment/payment.service';
 const TTL_SECONDS = 24 * 60 * 60;
 const KEY = (token: string) => `expresspay:${token}`;
 const DRAFTS = (userId: string) => `expresspay:drafts:${userId}`;
+const TOKENS = (userId: string) => `expresspay:tokens:${userId}`;
 const paymentService = new PaymentService();
 
 export interface ExpressLineInput { productId: string; quantity: number }
@@ -148,11 +149,19 @@ export class ExpressService {
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
     await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
     await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
+    await redis.sadd(TOKENS(user.id), token);
+    await redis.expire(TOKENS(user.id), TTL_SECONDS);
     return { ...(await view(token, rec)), swaps: picked.swaps };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
   private async clearOpenDrafts(userId: string) {
+    // The older unpaid pay links go with their drafts, so a replaced link stops working instead of showing an empty order. A paid link is kept.
+    for (const t of await redis.smembers(TOKENS(userId))) {
+      const raw = await redis.get(KEY(t));
+      if (raw && (JSON.parse(raw) as ExpressRecord).status === 'open') await redis.del(KEY(t));
+    }
+    await redis.del(TOKENS(userId));
     const ids = await redis.smembers(DRAFTS(userId));
     for (const id of ids) {
       try {
@@ -166,7 +175,11 @@ export class ExpressService {
   }
 
   async preview(token: string): Promise<ExpressLinkView> {
-    return view(token, await readRecord(token));
+    const rec = await readRecord(token);
+    const v = await view(token, rec);
+    // Links made before old links were removed can outlive their deleted drafts: treat those as gone, never show an empty order.
+    if (rec.status === 'open' && v.orders.length < rec.orderIds.length) throw Errors.notFound('Pay link (it may have expired)');
+    return v;
   }
 
   /** Submit the drafts (checks stock, MOV, cutoff; reserves; notifies the supplier) and open the Razorpay order. Safe to call again. */
