@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { adminOnly } from '@/middleware/rbac';
 import { Errors, errorResponse } from '@/middleware/errorHandler';
-import { parseCustomerImport, type ParsedCustomerRow } from '@/modules/import-export/excel.service';
+import {
+  parseCustomerImport,
+  generateCustomerImportTemplate,
+  generateCustomerImportTemplateCsv,
+} from '@/modules/import-export/excel.service';
+import { normalizePhone, phoneLookupVariants } from '@/lib/phone';
 import { requirePermission } from '@/lib/permissions/engine';
 import { uniqueHcid } from '@/lib/hcid';
 
@@ -32,6 +37,8 @@ interface CustomerPreviewItem {
     phone: string;
     businessName?: string | null;
     gstNumber?: string | null;
+    email?: string | null;
+    pincode?: string | null;
   };
 }
 
@@ -49,6 +56,36 @@ interface CustomerCommitResponse {
   updated: number;
   errors: { row: number; message: string }[];
 }
+
+/** GET ?template=true&format=xlsx|csv — blank import sheet with the exact headers. */
+export const GET = adminOnly(async (req: NextRequest, ctx) => {
+  try {
+    requirePermission(ctx, 'users.create');
+    if (req.nextUrl.searchParams.get('template') !== 'true') {
+      return NextResponse.json(
+        { success: false, error: { message: 'Use ?template=true&format=xlsx|csv' } },
+        { status: 400 },
+      );
+    }
+    const format = (req.nextUrl.searchParams.get('format') || 'xlsx').toLowerCase();
+    if (format === 'csv') {
+      return new NextResponse(generateCustomerImportTemplateCsv(), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="customer_import_template.csv"',
+        },
+      });
+    }
+    return new NextResponse(new Uint8Array(generateCustomerImportTemplate()), {
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': 'attachment; filename="customer_import_template.xlsx"',
+      },
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
 
 export const POST = adminOnly(async (req: NextRequest, ctx) => {
   try {
@@ -79,18 +116,25 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
       });
     }
 
-    // Resolve existing users by phone number to determine creates vs updates
-    const phones = rows.map(r => r.phone);
-    const existingUsers = phones.length > 0
+    // Resolve existing users by phone. Legacy rows may hold "+91..." or "91..." forms,
+    // so match on every stored variant and key the map by the canonical 10-digit number.
+    const variantSet = new Set<string>();
+    for (const r of rows) {
+      const variants = phoneLookupVariants(r.phone);
+      if (variants.length === 0) variantSet.add(r.phone);
+      for (const v of variants) variantSet.add(v);
+    }
+    const existingUsers = variantSet.size > 0
       ? await prisma.user.findMany({
-          where: { phone: { in: phones } },
-          select: { id: true, fullName: true, phone: true, businessName: true, gstNumber: true },
+          where: { phone: { in: [...variantSet] } },
+          select: { id: true, fullName: true, phone: true, businessName: true, gstNumber: true, email: true, pincode: true },
         })
       : [];
 
+    const phoneKey = (p: string | null | undefined): string => normalizePhone(p) ?? String(p ?? '');
     const existingUserMap = new Map<string, typeof existingUsers[0]>();
     for (const u of existingUsers) {
-      if (u.phone) existingUserMap.set(u.phone, u);
+      if (u.phone) existingUserMap.set(phoneKey(u.phone), u);
     }
 
     // Look up default Owner role template
@@ -108,9 +152,18 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
       let updates = 0;
       const skips = 0;
 
+      const seenPhones = new Map<string, number>();
+      const dupErrors: { row: number; field?: string; message: string }[] = [];
       rows.forEach((r, idx) => {
         const rowNum = idx + 2;
-        const existing = existingUserMap.get(r.phone);
+        const key = phoneKey(r.phone);
+        const firstRow = seenPhones.get(key);
+        if (firstRow !== undefined) {
+          dupErrors.push({ row: rowNum, field: 'Phone', message: `Same phone as row ${firstRow}. Only one customer per phone.` });
+        } else {
+          seenPhones.set(key, rowNum);
+        }
+        const existing = existingUserMap.get(key);
 
         if (existing) {
           updates++;
@@ -139,6 +192,8 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
               phone: existing.phone || '',
               businessName: existing.businessName,
               gstNumber: existing.gstNumber,
+              email: existing.email,
+              pincode: existing.pincode,
             },
           });
         } else {
@@ -173,7 +228,7 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
           creates,
           updates,
           skips,
-          errors: parseErrors,
+          errors: [...parseErrors, ...dupErrors],
           items,
         } satisfies CustomerPreviewResponse,
       });
@@ -192,7 +247,7 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
 
       try {
         await prisma.$transaction(async (tx) => {
-          const existing = existingUserMap.get(r.phone);
+          const existing = existingUserMap.get(phoneKey(r.phone));
 
           let userId: string;
           if (existing) {
@@ -335,7 +390,7 @@ export const POST = adminOnly(async (req: NextRequest, ctx) => {
             const user = await tx.user.create({
               data: {
                 fullName: r.name,
-                phone: r.phone,
+                phone: normalizePhone(r.phone) ?? r.phone,
                 email: r.email || null,
                 businessName: r.businessName,
                 gstNumber: r.gstin || null,

@@ -1496,6 +1496,55 @@ const customerImportRowSchema = z.object({
   'Behaviour Tags': z.string().optional(),
 });
 
+/** Exact headers the customer importer reads. Order matches the admin template download. */
+export const CUSTOMER_IMPORT_TEMPLATE_HEADERS = [
+  'Name', 'Phone', 'Email', 'Business Name', 'Trade Name', 'GSTIN', 'PAN', 'FSSAI',
+  'Billing Address', 'Billing City', 'Billing State', 'Billing Pincode',
+  'Delivery Address', 'Delivery Pincode', 'Territory', 'Sales Executive', 'Tags',
+  'Business Type', 'Sub-Type', 'Cuisine', 'Business Size', 'Business Structure',
+  'Service Model', 'Monthly Purchase Band', 'Procurement Frequency', 'Designation',
+  'Lead Status', 'Credit Type', 'AI Tags', 'Behaviour Tags',
+] as const;
+
+const CUSTOMER_IMPORT_SAMPLE_ROWS: Record<string, string>[] = [
+  {
+    Name: 'Sample Owner',
+    Phone: '9800000000',
+    'Business Name': 'Sample Cafe',
+    'Delivery Address': 'Shop 1, Sample Road, Vashi, Navi Mumbai',
+    'Delivery Pincode': '400703',
+    Tags: 'sample-tag',
+    'Business Type': 'Cafe',
+    'Procurement Frequency': 'Daily',
+  },
+];
+
+/** Required: Name, Phone, Business Name, Delivery Address, Delivery Pincode. Delete the sample row before uploading. */
+export function generateCustomerImportTemplate(): Buffer {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(CUSTOMER_IMPORT_SAMPLE_ROWS, {
+    header: [...CUSTOMER_IMPORT_TEMPLATE_HEADERS],
+  });
+  ws['!cols'] = CUSTOMER_IMPORT_TEMPLATE_HEADERS.map((key) => ({ wch: Math.max(key.length + 2, 16) }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Customers');
+  const guide = XLSX.utils.aoa_to_sheet([
+    ['Customer import guide'],
+    ['Required columns: Name, Phone, Business Name, Delivery Address, Delivery Pincode.'],
+    ['Phone: 10-digit mobile. Keep the column as Text so Excel does not drop leading digits.'],
+    ['A phone that already exists in Horeca1 is UPDATED, not duplicated. The preview lists every row as Create or Update.'],
+    ['Tags: comma separated. Delete the sample row on the Customers sheet before uploading.'],
+  ]);
+  XLSX.utils.book_append_sheet(wb, guide, 'Read me');
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+export function generateCustomerImportTemplateCsv(): string {
+  const ws = XLSX.utils.json_to_sheet(CUSTOMER_IMPORT_SAMPLE_ROWS, {
+    header: [...CUSTOMER_IMPORT_TEMPLATE_HEADERS],
+  });
+  return XLSX.utils.sheet_to_csv(ws);
+}
+
 export interface ParsedCustomerRow {
   name: string;
   phone: string;
