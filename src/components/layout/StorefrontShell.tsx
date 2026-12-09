@@ -10,6 +10,7 @@ import { VendorApplicationBanner } from '@/components/features/homepage/VendorAp
 import { AdminImpersonationBanner } from '@/components/features/admin/AdminCustomerImpersonationBanner';
 import { BrowseOnlyBanner } from '@/components/layout/BrowseOnlyBanner';
 import { ShareProvider } from '@/components/features/share/ShareProvider';
+import { AnnaCartBridge } from '@/components/features/AnnaCartBridge';
 import type { InitialNav } from '@/lib/navChrome';
 
 const MandatoryAddressGate = dynamic(
@@ -47,6 +48,7 @@ export function StorefrontShell({
             <main className="w-full min-h-screen pb-20 lg:pb-0">{children}</main>
             <Footer />
             <MandatoryAddressGate />
+            <AnnaCartBridge />
           </ShareProvider>
         </CartProvider>
       </AddressProvider>
