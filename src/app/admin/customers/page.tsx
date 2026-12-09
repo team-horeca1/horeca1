@@ -878,8 +878,13 @@ function ImportCustomersModal({ onClose, onImported }: { onClose: () => void; on
         creates: number;
         updates: number;
         errors?: Array<{ row?: number; field?: string; message?: string }>;
-        items?: Array<{ row?: number; action?: string; name?: string; phone?: string; email?: string; businessName?: string }>;
+        items?: Array<{
+            row?: number; action?: string; name?: string; phone?: string; email?: string; businessName?: string;
+            gstin?: string; deliveryPincode?: string;
+            existing?: { fullName?: string; businessName?: string | null; gstNumber?: string | null; email?: string | null; pincode?: string | null };
+        }>;
     } | null>(null);
+    const [filter, setFilter] = useState<'all' | 'update' | 'create'>('all');
     const [error, setError] = useState<string | null>(null);
     const [vendors, setVendors] = useState<{ id: string; businessName: string }[]>([]);
     const [vendorId, setVendorId] = useState('');
@@ -894,6 +899,7 @@ function ImportCustomersModal({ onClose, onImported }: { onClose: () => void; on
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
             setFile(e.target.files[0]);
+            setFilter('all');
             setPreview(null);
             setError(null);
         }
@@ -1012,6 +1018,13 @@ function ImportCustomersModal({ onClose, onImported }: { onClose: () => void; on
                         </label>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-2 text-[12px] text-gray-500">
+                        <span className="font-bold text-gray-700">Need the format?</span>
+                        <button type="button" onClick={() => window.open('/api/v1/admin/users/import?template=true&format=xlsx', '_blank')} className="font-bold text-[#6B1D2E] underline">Download Excel template</button>
+                        <span>or</span>
+                        <button type="button" onClick={() => window.open('/api/v1/admin/users/import?template=true&format=csv', '_blank')} className="font-bold text-[#6B1D2E] underline">CSV</button>
+                    </div>
+
                     {file && !preview && (
                         <button
                             onClick={handlePreview}
@@ -1051,43 +1064,73 @@ function ImportCustomersModal({ onClose, onImported }: { onClose: () => void; on
                                 </div>
                             )}
 
+                            {preview.updates > 0 && (
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[12px] font-medium text-amber-800">
+                                    {preview.updates} row{preview.updates === 1 ? '' : 's'} match a customer that already exists. Committing overwrites that customer&apos;s name, business name, GSTIN, pincode and main outlet address with the file values. Check the blue rows below.
+                                </div>
+                            )}
+
                             {preview.items && preview.items.length > 0 && (
-                                <div className="border border-gray-100 rounded-xl overflow-hidden">
-                                    <table className="w-full text-left border-collapse text-[12px]">
-                                        <thead>
-                                            <tr className="bg-gray-50 border-b border-gray-100">
-                                                <th className="p-2 font-bold text-gray-500">Row</th>
-                                                <th className="p-2 font-bold text-gray-500">Action</th>
-                                                <th className="p-2 font-bold text-gray-500">Name / Co.</th>
-                                                <th className="p-2 font-bold text-gray-500">Contact</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-gray-50">
-                                            {preview.items.slice(0, 5).map((item) => (
-                                                <tr key={item.row}>
-                                                    <td className="p-2 font-bold text-gray-400">{item.row}</td>
-                                                    <td className="p-2">
-                                                        <span className={cn(
-                                                            "px-1.5 py-0.5 rounded text-[10px] font-bold capitalize",
-                                                            item.action === 'create' ? "bg-success-light text-success" : "bg-blue-50 text-blue-600"
-                                                        )}>
-                                                            {item.action}
-                                                        </span>
-                                                    </td>
-                                                    <td className="p-2">
-                                                        <div className="font-bold text-gray-800">{item.name}</div>
-                                                        <div className="text-gray-400 text-[10px]">{item.businessName}</div>
-                                                    </td>
-                                                    <td className="p-2 text-gray-500">{item.phone}</td>
+                                <div className="space-y-2">
+                                    <div className="flex gap-2">
+                                        {([['all', 'All'], ['update', 'Existing (update)'], ['create', 'New (create)']] as const).map(([key, label]) => (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                onClick={() => setFilter(key)}
+                                                className={cn(
+                                                    'px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors',
+                                                    filter === key ? 'bg-[#6B1D2E] text-white border-[#6B1D2E]' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50',
+                                                )}
+                                            >
+                                                {label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div className="border border-gray-100 rounded-xl overflow-hidden max-h-[320px] overflow-y-auto">
+                                        <table className="w-full text-left border-collapse text-[12px]">
+                                            <thead className="sticky top-0">
+                                                <tr className="bg-gray-50 border-b border-gray-100">
+                                                    <th className="p-2 font-bold text-gray-500">Row</th>
+                                                    <th className="p-2 font-bold text-gray-500">Action</th>
+                                                    <th className="p-2 font-bold text-gray-500">In your file</th>
+                                                    <th className="p-2 font-bold text-gray-500">Already in Horeca1</th>
                                                 </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                    {preview.items.length > 5 && (
-                                        <div className="p-2 bg-gray-50 border-t border-gray-100 text-center text-[10px] text-gray-400 font-bold">
-                                            and {preview.items.length - 5} more rows...
-                                        </div>
-                                    )}
+                                            </thead>
+                                            <tbody className="divide-y divide-gray-50">
+                                                {preview.items.filter((i) => filter === 'all' || i.action === filter).map((item) => (
+                                                    <tr key={item.row} className={item.action === 'update' ? 'bg-blue-50/40' : undefined}>
+                                                        <td className="p-2 font-bold text-gray-400">{item.row}</td>
+                                                        <td className="p-2">
+                                                            <span className={cn(
+                                                                'px-1.5 py-0.5 rounded text-[10px] font-bold capitalize',
+                                                                item.action === 'create' ? 'bg-success-light text-success' : 'bg-blue-50 text-blue-600',
+                                                            )}>
+                                                                {item.action === 'update' ? 'Exists: update' : 'New: create'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="p-2">
+                                                            <div className="font-bold text-gray-800">{item.businessName}</div>
+                                                            <div className="text-gray-500 text-[10px]">{item.name} · {item.phone}{item.deliveryPincode ? ` · ${item.deliveryPincode}` : ''}</div>
+                                                        </td>
+                                                        <td className="p-2">
+                                                            {item.existing ? (
+                                                                <>
+                                                                    <div className="font-bold text-gray-800">{item.existing.businessName || '(no business name)'}</div>
+                                                                    <div className="text-gray-500 text-[10px]">{item.existing.fullName}{item.existing.pincode ? ` · ${item.existing.pincode}` : ''}{item.existing.gstNumber ? ` · GST ${item.existing.gstNumber}` : ''}</div>
+                                                                </>
+                                                            ) : (
+                                                                <span className="text-gray-300">-</span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div className="text-[10px] text-gray-400 font-bold text-center">
+                                        {preview.items.length} rows in file
+                                    </div>
                                 </div>
                             )}
 
@@ -1097,7 +1140,7 @@ function ImportCustomersModal({ onClose, onImported }: { onClose: () => void; on
                                 className="w-full h-[44px] bg-[#6B1D2E] hover:bg-[#5A1926] text-white rounded-lg text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
                             >
                                 {loading && <Loader2 size={16} className="animate-spin" />}
-                                Commit import (Write to DB)
+                                {preview.updates > 0 ? `Commit: create ${preview.creates}, overwrite ${preview.updates} existing` : `Commit: create ${preview.creates} new customers`}
                             </button>
                         </div>
                     )}
