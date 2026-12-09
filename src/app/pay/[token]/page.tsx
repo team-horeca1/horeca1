@@ -14,12 +14,14 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   const { token } = use(params);
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/v1/express/${token}`, { cache: 'no-store' });
     const body = (await res.json()) as Envelope<View>;
     if (body.success && body.data) setView(body.data);
+    else if (body.error?.code === 'NOT_FOUND') setGone(true);
     else setError(body.error?.message ?? 'This pay link is not available.');
   }, [token]);
 
@@ -57,6 +59,15 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
       setBusy(false);
     }
   };
+
+  if (!view && gone) {
+    return (
+      <main className="mx-auto max-w-[40rem] p-[clamp(1rem,4vw,2rem)] text-center">
+        <h1 className="text-[clamp(1.25rem,3vw+0.5rem,1.75rem)] font-bold text-gray-900">This link is no longer active</h1>
+        <p className="mt-2 text-gray-600">It has expired or a newer order has replaced it. Reply &quot;send my usual&quot; on WhatsApp and we will send you a fresh payment link.</p>
+      </main>
+    );
+  }
 
   if (!view) {
     return <div className="p-[clamp(1rem,4vw,2rem)] text-center text-gray-600">{error ?? 'Loading your order...'}</div>;
