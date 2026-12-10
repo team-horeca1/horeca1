@@ -3,13 +3,11 @@
 // Prices come from the site's own resolver, so customer price lists, schemes and slabs count. Never throws: any doubt keeps the original line.
 import { prisma } from '@/lib/prisma';
 import { resolveUnitPrice, type CustomerContext } from '@/modules/pricing/pricing.service';
-import { FulfillmentRouterService } from '@/modules/fulfillment/fulfillmentRouter.service';
+import { checkStoreStock } from '@/modules/inventory/storeStock';
 import { storeDisplayName } from '@/lib/storeDisplayName';
 
 export interface PickLine { productId: string; quantity: number }
 export interface Swap { name: string; fromSupplier: string; toSupplier: string; fromPrice: number; toPrice: number; saving: number }
-
-const router = new FulfillmentRouterService();
 
 async function unitPrice(productId: string, vendorId: string, quantity: number, customer: CustomerContext): Promise<number | null> {
   try {
@@ -27,8 +25,6 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
       select: { id: true, name: true, vendorId: true, masterProductId: true, vendor: { select: { displayName: true, businessName: true, minOrderValue: true } } },
     });
     const byId = new Map(products.map((p) => [p.id, p]));
-    const o = (customer.outletId ? await prisma.outlet.findUnique({ where: { id: customer.outletId }, select: { pincode: true, latitude: true, longitude: true } }).catch(() => null) : null);
-    const delivery = { pincode: o?.pincode ?? null, lat: o?.latitude ?? null, lng: o?.longitude ?? null };
     const proposals: Array<{ idx: number; toProductId: string; toVendorId: string; toPrice: number; fromPrice: number }> = [];
 
     for (let i = 0; i < lines.length; i++) {
@@ -49,7 +45,8 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
         if (!r.vendorId) continue;
         const price = await unitPrice(r.id, r.vendorId, line.quantity, customer);
         if (price == null || price >= (best?.price ?? fromPrice)) continue;
-        if (!(await canSupply(r.vendorId, r.id, line.quantity, delivery))) continue;
+        const [stock] = await checkStoreStock([{ productId: r.id, quantity: line.quantity }], customer.outletPincode ?? null);
+        if (stock?.verdict !== 'ok') continue;
         best = { id: r.id, vendorId: r.vendorId, price };
       }
       if (best) proposals.push({ idx: i, toProductId: best.id, toVendorId: best.vendorId, toPrice: best.price, fromPrice });
@@ -102,59 +99,52 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
 }
 
 /**
- * Can this supplier cover the line for this customer? Asks the same router the order engine uses to pick the warehouse (it depends on the delivery
- * address and each warehouse's stock), so this check and the order can never disagree. Only a clear "out of stock" answer returns false.
+ * Stock gate for the express pay link, store level: a line whose own store cannot cover the quantity is moved to the cheapest approved store
+ * of the same master product that serves the pincode and has the stock; otherwise the line is dropped and reported with the reason.
+ * A store with no outlet is reported as a data fault, never guessed. Never throws: any unexpected error keeps the line.
  */
-async function canSupply(vendorId: string, productId: string, quantity: number, delivery: { pincode: string | null; lat: number | null; lng: number | null }): Promise<boolean> {
-  try {
-    await router.resolveFulfillmentOutlet({ vendorId, deliveryPincode: delivery.pincode, deliveryLat: delivery.lat, deliveryLng: delivery.lng, items: [{ productId, quantity }] });
-    return true;
-  } catch (err) {
-    const code = (err as { code?: string; statusCode?: number } | null)?.code ?? '';
-    const msg = err instanceof Error ? err.message : '';
-    return !(/OUT_OF_STOCK|only \d+ units/i.test(`${code} ${msg}`));
-  }
-}
+export interface Unavailable { name: string; store: string | null; outletId: string | null; reason: string }
 
-/**
- * Stock gate for the express pay link. A line whose supplier cannot cover the quantity is moved to the cheapest approved supplier of the same
- * master product that serves the pincode and has the stock; if there is none the line is dropped and its name is reported, so one empty shelf
- * never blocks the rest of the customer's order. Never throws: any doubt keeps the line (the order engine still checks stock when it builds the draft).
- */
-export async function settleStock(lines: PickLine[], customer: CustomerContext): Promise<{ lines: PickLine[]; unavailable: string[] }> {
+export async function settleStock(lines: PickLine[], customer: CustomerContext): Promise<{ lines: PickLine[]; unavailable: string[]; detail: Unavailable[] }> {
   const kept: PickLine[] = [];
-  const unavailable: string[] = [];
-  const o = (customer.outletId ? await prisma.outlet.findUnique({ where: { id: customer.outletId }, select: { pincode: true, latitude: true, longitude: true } }).catch(() => null) : null);
-  const delivery = { pincode: o?.pincode ?? null, lat: o?.latitude ?? null, lng: o?.longitude ?? null };
+  const detail: Unavailable[] = [];
+  let rows: Awaited<ReturnType<typeof checkStoreStock>> = [];
+  try {
+    rows = await checkStoreStock(lines.map((l) => ({ productId: l.productId, quantity: l.quantity })), customer.outletPincode ?? null);
+  } catch (err) {
+    console.error('[Express] Stock check failed, keeping every line:', err);
+    return { lines, unavailable: [], detail: [] };
+  }
+  const verdictOf = new Map(rows.map((r) => [r.productId, r]));
   for (const line of lines) {
+    const own = verdictOf.get(line.productId);
+    if (!own || own.verdict === 'ok') { kept.push(line); continue; }
     try {
-      const p = await prisma.product.findUnique({ where: { id: line.productId }, select: { id: true, name: true, vendorId: true, masterProductId: true } });
-      if (!p || !p.vendorId) { kept.push(line); continue; }
-      if (await canSupply(p.vendorId, p.id, line.quantity, delivery)) { kept.push(line); continue; }
-
       let best: { id: string; price: number } | null = null;
-      if (p.masterProductId) {
-        const rivals = await prisma.product.findMany({
-          where: {
-            masterProductId: p.masterProductId, id: { not: p.id }, vendorId: { not: p.vendorId }, isActive: true, approvalStatus: 'approved',
-            ...(customer.outletPincode ? { vendor: { serviceAreas: { some: { pincode: customer.outletPincode, isActive: true } } } } : {}),
-          },
-          select: { id: true, vendorId: true },
-        });
-        for (const r of rivals) {
-          if (!r.vendorId) continue;
-          const price = await unitPrice(r.id, r.vendorId, line.quantity, customer);
-          if (price == null || price >= (best?.price ?? Infinity)) continue;
-          if (!(await canSupply(r.vendorId, r.id, line.quantity, delivery))) continue;
-          best = { id: r.id, price };
+      if (own.verdict === 'out' || own.verdict === 'fault') {
+        const p = await prisma.product.findUnique({ where: { id: line.productId }, select: { masterProductId: true, vendorId: true } });
+        if (p?.masterProductId) {
+          const rivals = await prisma.product.findMany({
+            where: {
+              masterProductId: p.masterProductId, id: { not: line.productId }, vendorId: { not: p.vendorId ?? undefined }, isActive: true, approvalStatus: 'approved',
+              ...(customer.outletPincode ? { vendor: { serviceAreas: { some: { pincode: customer.outletPincode, isActive: true } } } } : {}),
+            },
+            select: { id: true },
+          });
+          const checks = rivals.length ? await checkStoreStock(rivals.map((r) => ({ productId: r.id, quantity: line.quantity })), customer.outletPincode ?? null) : [];
+          for (const c of checks) {
+            if (c.verdict !== 'ok' || !c.storeId) continue;
+            const price = await unitPrice(c.productId, c.storeId, line.quantity, customer);
+            if (price != null && price < (best?.price ?? Infinity)) best = { id: c.productId, price };
+          }
         }
       }
       if (best) kept.push({ ...line, productId: best.id });
-      else unavailable.push(p.name);
+      else detail.push({ name: own.productName, store: own.storeName, outletId: own.outletId, reason: own.reason });
     } catch (err) {
-      console.error('[Express] Stock check failed, keeping the line:', err);
+      console.error('[Express] Rival lookup failed, keeping the line:', err);
       kept.push(line);
     }
   }
-  return { lines: kept, unavailable };
+  return { lines: kept, unavailable: detail.map((d) => d.name), detail };
 }
