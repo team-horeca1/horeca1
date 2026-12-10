@@ -102,11 +102,31 @@ export class ExpressService {
     }
     if (requested.size === 0) throw Errors.badRequest('No items to order');
 
+    const { created, swaps } = await this.buildDrafts(user.id, ctx, requested);
+    const token = crypto.randomBytes(24).toString('base64url');
+    const rec: ExpressRecord = {
+      userId: user.id,
+      ctx,
+      orderIds: created.orders.map((o) => o.id),
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
+    await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
+    await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
+    await redis.sadd(TOKENS(user.id), token);
+    await redis.expire(TOKENS(user.id), TTL_SECONDS);
+    return { ...(await view(token, rec)), swaps };
+  }
+
+
+  /** Price and store draft POs (one per supplier) for these products: cheapest supplier per product, real prices and bulk slabs from OrderService. */
+  private async buildDrafts(userId: string, ctx: OrderContext, requested: Map<string, number>) {
     const outletRow = await prisma.outlet.findUnique({ where: { id: ctx.outletId }, select: { pincode: true, city: true, state: true } });
     // Cheapest supplier per product (same master product, serves this pincode, in stock, supplier minimum still met).
     const picked = await pickCheapest(
       [...requested].map(([productId, quantity]) => ({ productId, quantity })),
-      { userId: user.id, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
+      { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
     );
     const wanted = new Map<string, number>();
     for (const l of picked.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
@@ -136,22 +156,44 @@ export class ExpressService {
         deliveryDate: next ? toLocalYmd(next) : null,
       });
     }
-
     const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
-    const token = crypto.randomBytes(24).toString('base64url');
-    const rec: ExpressRecord = {
-      userId: user.id,
-      ctx,
-      orderIds: created.orders.map((o) => o.id),
-      status: 'open',
-      createdAt: new Date().toISOString(),
-    };
-    await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
-    await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
-    await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
-    await redis.sadd(TOKENS(user.id), token);
-    await redis.expire(TOKENS(user.id), TTL_SECONDS);
-    return { ...(await view(token, rec)), swaps: picked.swaps };
+    return { created, swaps: picked.swaps };
+  }
+
+
+  /**
+   * Change the products on an open pay link and keep the SAME link: the draft POs are rebuilt (real prices, bulk slabs, cheapest supplier) and
+   * the token now points at them. Zero lines empties the order. A paid link is never changed.
+   */
+  async updateLink(token: string, lines: ExpressLineInput[]): Promise<ExpressLinkView> {
+    const rec = await readRecord(token);
+    if (rec.status !== 'open') throw Errors.badRequest('This pay link has already been paid');
+    for (const id of rec.orderIds) {
+      try {
+        const stillDraft = await prisma.order.findFirst({ where: { id, userId: rec.userId, status: 'draft' }, select: { id: true } });
+        if (stillDraft) await orderService.delete(id, rec.userId);
+      } catch (err) {
+        console.error('[Express] Could not clear a draft while changing a link:', err);
+      }
+    }
+    if (rec.orderIds.length) await redis.srem(DRAFTS(rec.userId), ...rec.orderIds);
+    const requested = new Map<string, number>();
+    for (const l of lines) {
+      if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
+    }
+    let swaps: Swap[] = [];
+    if (requested.size === 0) {
+      rec.orderIds = [];
+    } else {
+      const built = await this.buildDrafts(rec.userId, rec.ctx, requested);
+      rec.orderIds = built.created.orders.map((o) => o.id);
+      swaps = built.swaps;
+      await redis.sadd(DRAFTS(rec.userId), ...rec.orderIds);
+      await redis.expire(DRAFTS(rec.userId), 7 * 24 * 60 * 60);
+    }
+    const left = await redis.ttl(KEY(token));
+    await redis.set(KEY(token), JSON.stringify(rec), 'EX', left > 0 ? left : TTL_SECONDS);
+    return { ...(await view(token, rec)), swaps };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */

@@ -1,7 +1,8 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import { loadRazorpayScript, openRazorpayPopup, isRazorpayUserCancel } from '@/lib/razorpayClient';
+import { isRazorpayUserCancel } from '@/lib/razorpayClient';
+import { payExpress } from '@/lib/expressPayment';
 
 interface Line { productId: string; name: string; packSize: string | null; quantity: number; unitPrice: number; lineTotal: number }
 interface PoView { orderId: string; orderNumber: string; vendor: string; subtotal: number; total: number; deliveryDate: string | null; lines: Line[] }
@@ -33,25 +34,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/express/${token}/pay`, { method: 'POST' });
-      const body = (await res.json()) as Envelope<{ razorpay_order_id: string; amount: number; currency: string; key_id: string }>;
-      if (!body.success || !body.data) throw new Error(body.error?.message ?? 'Could not start the payment');
-      await loadRazorpayScript();
-      const paid = await openRazorpayPopup({
-        key: body.data.key_id,
-        amount: body.data.amount,
-        currency: body.data.currency,
-        order_id: body.data.razorpay_order_id,
-        // The description is stored on the Razorpay payment, so the dashboard shows which Horeca1 orders this payment covers.
-        description: `Horeca1 ${(view?.orders ?? []).map((o) => o.orderNumber).join(', ')}`.slice(0, 250),
-      });
-      const vr = await fetch(`/api/v1/express/${token}/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(paid),
-      });
-      const vb = (await vr.json()) as Envelope<unknown>;
-      if (!vb.success) throw new Error(vb.error?.message ?? 'Payment could not be confirmed');
+      await payExpress(token, (view?.orders ?? []).map((o) => o.orderNumber));
       await load();
     } catch (e) {
       if (!isRazorpayUserCancel(e)) setError(e instanceof Error ? e.message : 'Payment failed');
