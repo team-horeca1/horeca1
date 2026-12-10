@@ -10,7 +10,7 @@ import { loadActiveContext } from '@/lib/activeContext';
 import { loadNextDeliveryDate } from '@/modules/delivery/loadNextDeliveryDate';
 import { toLocalYmd } from '@/modules/delivery/nextDeliveryDate';
 import { orderService, type OrderContext } from '@/modules/order/order.service';
-import { pickCheapest, type Swap } from '@/modules/express/cheapest';
+import { pickCheapest, settleStock, type Swap } from '@/modules/express/cheapest';
 import { PaymentService } from '@/modules/payment/payment.service';
 
 const TTL_SECONDS = 24 * 60 * 60;
@@ -32,6 +32,8 @@ interface ExpressRecord {
 export interface ExpressLinkView {
   token: string;
   swaps?: Swap[];
+  /** Items left off because no supplier that serves the customer has stock today. */
+  unavailable?: string[];
   status: 'open' | 'paid';
   customer: string;
   total: number;
@@ -102,7 +104,7 @@ export class ExpressService {
     }
     if (requested.size === 0) throw Errors.badRequest('No items to order');
 
-    const { created, swaps } = await this.buildDrafts(user.id, ctx, requested);
+    const { created, swaps, unavailable } = await this.buildDrafts(user.id, ctx, requested);
     const token = crypto.randomBytes(24).toString('base64url');
     const rec: ExpressRecord = {
       userId: user.id,
@@ -112,11 +114,13 @@ export class ExpressService {
       createdAt: new Date().toISOString(),
     };
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
-    await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
-    await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
+    if (rec.orderIds.length) {
+      await redis.sadd(DRAFTS(user.id), ...rec.orderIds);
+      await redis.expire(DRAFTS(user.id), 7 * 24 * 60 * 60);
+    }
     await redis.sadd(TOKENS(user.id), token);
     await redis.expire(TOKENS(user.id), TTL_SECONDS);
-    return { ...(await view(token, rec)), swaps };
+    return { ...(await view(token, rec)), swaps, unavailable };
   }
 
 
@@ -128,8 +132,11 @@ export class ExpressService {
       [...requested].map(([productId, quantity]) => ({ productId, quantity })),
       { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
     );
+    const customer = { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] };
+    const settled = await settleStock(picked.lines, customer);
     const wanted = new Map<string, number>();
-    for (const l of picked.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
+    for (const l of settled.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
+    if (wanted.size === 0) return { created: { orders: [] as Array<{ id: string }> }, swaps: picked.swaps, unavailable: settled.unavailable };
 
     const products = await prisma.product.findMany({
       where: { id: { in: [...wanted.keys()] } },
@@ -157,7 +164,7 @@ export class ExpressService {
       });
     }
     const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
-    return { created, swaps: picked.swaps };
+    return { created, swaps: picked.swaps, unavailable: settled.unavailable };
   }
 
 
@@ -182,18 +189,20 @@ export class ExpressService {
       if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
     }
     let swaps: Swap[] = [];
+    let unavailable: string[] = [];
     if (requested.size === 0) {
       rec.orderIds = [];
     } else {
       const built = await this.buildDrafts(rec.userId, rec.ctx, requested);
       rec.orderIds = built.created.orders.map((o) => o.id);
       swaps = built.swaps;
+      unavailable = built.unavailable;
       await redis.sadd(DRAFTS(rec.userId), ...rec.orderIds);
       await redis.expire(DRAFTS(rec.userId), 7 * 24 * 60 * 60);
     }
     const left = await redis.ttl(KEY(token));
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', left > 0 ? left : TTL_SECONDS);
-    return { ...(await view(token, rec)), swaps };
+    return { ...(await view(token, rec)), swaps, unavailable };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
