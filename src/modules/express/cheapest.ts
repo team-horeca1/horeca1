@@ -110,3 +110,49 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
     return { lines, swaps: [] };
   }
 }
+
+/**
+ * Stock gate for the express pay link. A line whose supplier cannot cover the quantity is moved to the cheapest approved supplier of the same
+ * master product that serves the pincode and has the stock; if there is none the line is dropped and its name is reported, so one empty shelf
+ * never blocks the rest of the customer's order. Never throws: any doubt keeps the line (the order engine still checks stock when it builds the draft).
+ */
+export async function settleStock(lines: PickLine[], customer: CustomerContext): Promise<{ lines: PickLine[]; unavailable: string[] }> {
+  const kept: PickLine[] = [];
+  const unavailable: string[] = [];
+  for (const line of lines) {
+    try {
+      const p = await prisma.product.findUnique({ where: { id: line.productId }, select: { id: true, name: true, vendorId: true, masterProductId: true } });
+      if (!p || !p.vendorId) { kept.push(line); continue; }
+      const own = await vendorOutlet(p.vendorId);
+      const ownStock = own ? await inventory.bulkCheck([{ productId: p.id, quantity: line.quantity }], own) : null;
+      if (!ownStock || ownStock.every((s) => s.available)) { kept.push(line); continue; }
+
+      let best: { id: string; price: number } | null = null;
+      if (p.masterProductId) {
+        const rivals = await prisma.product.findMany({
+          where: {
+            masterProductId: p.masterProductId, id: { not: p.id }, vendorId: { not: p.vendorId }, isActive: true, approvalStatus: 'approved',
+            ...(customer.outletPincode ? { vendor: { serviceAreas: { some: { pincode: customer.outletPincode, isActive: true } } } } : {}),
+          },
+          select: { id: true, vendorId: true },
+        });
+        for (const r of rivals) {
+          if (!r.vendorId) continue;
+          const price = await unitPrice(r.id, r.vendorId, line.quantity, customer);
+          if (price == null || price >= (best?.price ?? Infinity)) continue;
+          const outlet = await vendorOutlet(r.vendorId);
+          if (!outlet) continue;
+          const stock = await inventory.bulkCheck([{ productId: r.id, quantity: line.quantity }], outlet);
+          if (stock.some((s) => !s.available)) continue;
+          best = { id: r.id, price };
+        }
+      }
+      if (best) kept.push({ ...line, productId: best.id });
+      else unavailable.push(p.name);
+    } catch (err) {
+      console.error('[Express] Stock check failed, keeping the line:', err);
+      kept.push(line);
+    }
+  }
+  return { lines: kept, unavailable };
+}
