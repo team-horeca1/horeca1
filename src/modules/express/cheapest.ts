@@ -3,22 +3,13 @@
 // Prices come from the site's own resolver, so customer price lists, schemes and slabs count. Never throws: any doubt keeps the original line.
 import { prisma } from '@/lib/prisma';
 import { resolveUnitPrice, type CustomerContext } from '@/modules/pricing/pricing.service';
-import { InventoryService } from '@/modules/inventory/inventory.service';
+import { FulfillmentRouterService } from '@/modules/fulfillment/fulfillmentRouter.service';
 import { storeDisplayName } from '@/lib/storeDisplayName';
 
 export interface PickLine { productId: string; quantity: number }
 export interface Swap { name: string; fromSupplier: string; toSupplier: string; fromPrice: number; toPrice: number; saving: number }
 
-const inventory = new InventoryService();
-
-async function vendorOutlet(vendorId: string): Promise<string | null> {
-  const v = await prisma.vendor.findUnique({ where: { id: vendorId }, select: { businessAccountId: true } });
-  if (!v) return null;
-  const ba = await prisma.businessAccount.findUnique({ where: { id: v.businessAccountId }, select: { primaryOutletId: true } });
-  if (ba?.primaryOutletId) return ba.primaryOutletId;
-  const first = await prisma.outlet.findFirst({ where: { businessAccountId: v.businessAccountId, isActive: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
-  return first?.id ?? null;
-}
+const router = new FulfillmentRouterService();
 
 async function unitPrice(productId: string, vendorId: string, quantity: number, customer: CustomerContext): Promise<number | null> {
   try {
@@ -36,6 +27,8 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
       select: { id: true, name: true, vendorId: true, masterProductId: true, vendor: { select: { displayName: true, businessName: true, minOrderValue: true } } },
     });
     const byId = new Map(products.map((p) => [p.id, p]));
+    const o = (customer.outletId ? await prisma.outlet.findUnique({ where: { id: customer.outletId }, select: { pincode: true, latitude: true, longitude: true } }).catch(() => null) : null);
+    const delivery = { pincode: o?.pincode ?? null, lat: o?.latitude ?? null, lng: o?.longitude ?? null };
     const proposals: Array<{ idx: number; toProductId: string; toVendorId: string; toPrice: number; fromPrice: number }> = [];
 
     for (let i = 0; i < lines.length; i++) {
@@ -56,10 +49,7 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
         if (!r.vendorId) continue;
         const price = await unitPrice(r.id, r.vendorId, line.quantity, customer);
         if (price == null || price >= (best?.price ?? fromPrice)) continue;
-        const outlet = await vendorOutlet(r.vendorId);
-        if (!outlet) continue;
-        const stock = await inventory.bulkCheck([{ productId: r.id, quantity: line.quantity }], outlet);
-        if (stock.some((s) => !s.available)) continue;
+        if (!(await canSupply(r.vendorId, r.id, line.quantity, delivery))) continue;
         best = { id: r.id, vendorId: r.vendorId, price };
       }
       if (best) proposals.push({ idx: i, toProductId: best.id, toVendorId: best.vendorId, toPrice: best.price, fromPrice });
@@ -112,6 +102,21 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
 }
 
 /**
+ * Can this supplier cover the line for this customer? Asks the same router the order engine uses to pick the warehouse (it depends on the delivery
+ * address and each warehouse's stock), so this check and the order can never disagree. Only a clear "out of stock" answer returns false.
+ */
+async function canSupply(vendorId: string, productId: string, quantity: number, delivery: { pincode: string | null; lat: number | null; lng: number | null }): Promise<boolean> {
+  try {
+    await router.resolveFulfillmentOutlet({ vendorId, deliveryPincode: delivery.pincode, deliveryLat: delivery.lat, deliveryLng: delivery.lng, items: [{ productId, quantity }] });
+    return true;
+  } catch (err) {
+    const code = (err as { code?: string; statusCode?: number } | null)?.code ?? '';
+    const msg = err instanceof Error ? err.message : '';
+    return !(/OUT_OF_STOCK|only \d+ units/i.test(`${code} ${msg}`));
+  }
+}
+
+/**
  * Stock gate for the express pay link. A line whose supplier cannot cover the quantity is moved to the cheapest approved supplier of the same
  * master product that serves the pincode and has the stock; if there is none the line is dropped and its name is reported, so one empty shelf
  * never blocks the rest of the customer's order. Never throws: any doubt keeps the line (the order engine still checks stock when it builds the draft).
@@ -119,13 +124,13 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
 export async function settleStock(lines: PickLine[], customer: CustomerContext): Promise<{ lines: PickLine[]; unavailable: string[] }> {
   const kept: PickLine[] = [];
   const unavailable: string[] = [];
+  const o = (customer.outletId ? await prisma.outlet.findUnique({ where: { id: customer.outletId }, select: { pincode: true, latitude: true, longitude: true } }).catch(() => null) : null);
+  const delivery = { pincode: o?.pincode ?? null, lat: o?.latitude ?? null, lng: o?.longitude ?? null };
   for (const line of lines) {
     try {
       const p = await prisma.product.findUnique({ where: { id: line.productId }, select: { id: true, name: true, vendorId: true, masterProductId: true } });
       if (!p || !p.vendorId) { kept.push(line); continue; }
-      const own = await vendorOutlet(p.vendorId);
-      const ownStock = own ? await inventory.bulkCheck([{ productId: p.id, quantity: line.quantity }], own) : null;
-      if (!ownStock || ownStock.every((s) => s.available)) { kept.push(line); continue; }
+      if (await canSupply(p.vendorId, p.id, line.quantity, delivery)) { kept.push(line); continue; }
 
       let best: { id: string; price: number } | null = null;
       if (p.masterProductId) {
@@ -140,10 +145,7 @@ export async function settleStock(lines: PickLine[], customer: CustomerContext):
           if (!r.vendorId) continue;
           const price = await unitPrice(r.id, r.vendorId, line.quantity, customer);
           if (price == null || price >= (best?.price ?? Infinity)) continue;
-          const outlet = await vendorOutlet(r.vendorId);
-          if (!outlet) continue;
-          const stock = await inventory.bulkCheck([{ productId: r.id, quantity: line.quantity }], outlet);
-          if (stock.some((s) => !s.available)) continue;
+          if (!(await canSupply(r.vendorId, r.id, line.quantity, delivery))) continue;
           best = { id: r.id, price };
         }
       }
