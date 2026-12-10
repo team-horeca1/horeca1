@@ -10,7 +10,8 @@ import { loadActiveContext } from '@/lib/activeContext';
 import { loadNextDeliveryDate } from '@/modules/delivery/loadNextDeliveryDate';
 import { toLocalYmd } from '@/modules/delivery/nextDeliveryDate';
 import { orderService, type OrderContext } from '@/modules/order/order.service';
-import { pickCheapest, settleStock, type Swap } from '@/modules/express/cheapest';
+import { checkStoreStock } from '@/modules/inventory/storeStock';
+import { pickCheapest, settleStock, type Swap, type Unavailable } from '@/modules/express/cheapest';
 import { PaymentService } from '@/modules/payment/payment.service';
 
 const TTL_SECONDS = 24 * 60 * 60;
@@ -34,6 +35,8 @@ export interface ExpressLinkView {
   swaps?: Swap[];
   /** Items left off because no supplier that serves the customer has stock today. */
   unavailable?: string[];
+  /** Why each item was left off: store, outlet and quantities seen. */
+  unavailableDetail?: Unavailable[];
   status: 'open' | 'paid';
   customer: string;
   total: number;
@@ -104,7 +107,7 @@ export class ExpressService {
     }
     if (requested.size === 0) throw Errors.badRequest('No items to order');
 
-    const { created, swaps, unavailable } = await this.buildDrafts(user.id, ctx, requested);
+    const { created, swaps, unavailable, unavailableDetail } = await this.buildDrafts(user.id, ctx, requested);
     const token = crypto.randomBytes(24).toString('base64url');
     const rec: ExpressRecord = {
       userId: user.id,
@@ -120,9 +123,22 @@ export class ExpressService {
     }
     await redis.sadd(TOKENS(user.id), token);
     await redis.expire(TOKENS(user.id), TTL_SECONDS);
-    return { ...(await view(token, rec)), swaps, unavailable };
+    return { ...(await view(token, rec)), swaps, unavailable, unavailableDetail };
   }
 
+
+  /** Read-only: what the stock check sees for these products, for the customer who owns `mobile` (their delivery pincode). Store, outlet, quantities, verdict. */
+  async stockCheck(input: { mobile: string; lines: ExpressLineInput[] }) {
+    const variants = phoneLookupVariants(input.mobile);
+    if (variants.length === 0) throw Errors.badRequest('Invalid mobile number');
+    const user = await prisma.user.findFirst({ where: { phone: { in: variants } }, select: { id: true } });
+    if (!user) throw Errors.notFound('Customer account for this mobile');
+    const active = await loadActiveContext(user.id, null, null);
+    const outlet = active?.activeOutletId ? await prisma.outlet.findUnique({ where: { id: active.activeOutletId }, select: { pincode: true } }) : null;
+    const pincode = outlet?.pincode ?? null;
+    const rows = await checkStoreStock(input.lines.filter((l) => l.quantity > 0).map((l) => ({ productId: l.productId, quantity: Math.floor(l.quantity) })), pincode);
+    return { pincode, checkedAt: new Date().toISOString(), rows };
+  }
 
   /** Price and store draft POs (one per supplier) for these products: cheapest supplier per product, real prices and bulk slabs from OrderService. */
   private async buildDrafts(userId: string, ctx: OrderContext, requested: Map<string, number>) {
@@ -136,11 +152,11 @@ export class ExpressService {
     const settled = await settleStock(picked.lines, customer);
     const wanted = new Map<string, number>();
     for (const l of settled.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
-    if (wanted.size === 0) return { created: { orders: [] as Array<{ id: string }> }, swaps: picked.swaps, unavailable: settled.unavailable };
+    if (wanted.size === 0) return { created: { orders: [] as Array<{ id: string }> }, swaps: picked.swaps, unavailable: settled.unavailable, unavailableDetail: settled.detail };
 
     const products = await prisma.product.findMany({
       where: { id: { in: [...wanted.keys()] } },
-      select: { id: true, vendorId: true },
+      select: { id: true, vendorId: true, name: true },
     });
     if (products.length !== wanted.size) throw Errors.badRequest('Some products are no longer available');
 
@@ -153,18 +169,29 @@ export class ExpressService {
       byVendor.set(p.vendorId, arr);
     }
 
-    const vendorOrders = [];
-    for (const [vendorId, items] of byVendor) {
-      const next = outlet?.pincode ? await loadNextDeliveryDate({ vendorId, pincode: outlet.pincode }) : null;
-      vendorOrders.push({
-        vendorId,
-        items,
-        deliveryMode: 'supplier_delivery' as const,
-        deliveryDate: next ? toLocalYmd(next) : null,
-      });
+    const detail = [...settled.detail];
+    const names = new Map(products.map((p) => [p.id, p.name]));
+    // Safety net: if the order engine still refuses a line the store check passed, drop that line, say why, and build the rest. One line never fails the order.
+    for (let attempt = 0; ; attempt++) {
+      const vendorOrders = [];
+      for (const [vendorId, items] of byVendor) {
+        if (items.length === 0) continue;
+        const next = outlet?.pincode ? await loadNextDeliveryDate({ vendorId, pincode: outlet.pincode }) : null;
+        vendorOrders.push({ vendorId, items, deliveryMode: 'supplier_delivery' as const, deliveryDate: next ? toLocalYmd(next) : null });
+      }
+      if (vendorOrders.length === 0) return { created: { orders: [] as Array<{ id: string }> }, swaps: picked.swaps, unavailable: detail.map((d) => d.name), unavailableDetail: detail };
+      try {
+        const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
+        return { created, swaps: picked.swaps, unavailable: detail.map((d) => d.name), unavailableDetail: detail };
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        const msg = err instanceof Error ? err.message : '';
+        const hit = code === 'OUT_OF_STOCK' && attempt < 8 ? [...names].find(([, n]) => msg.startsWith(n)) : undefined;
+        if (!hit) throw err;
+        for (const [vendorId, items] of byVendor) byVendor.set(vendorId, items.filter((i) => i.productId !== hit[0]));
+        detail.push({ name: hit[1], store: null, outletId: null, reason: `Order engine: ${msg}` });
+      }
     }
-    const created = await orderService.create(ctx, { vendorOrders, paymentMethod: 'online', saveDraft: true });
-    return { created, swaps: picked.swaps, unavailable: settled.unavailable };
   }
 
 
@@ -190,6 +217,7 @@ export class ExpressService {
     }
     let swaps: Swap[] = [];
     let unavailable: string[] = [];
+    let unavailableDetail: Unavailable[] = [];
     if (requested.size === 0) {
       rec.orderIds = [];
     } else {
@@ -197,12 +225,13 @@ export class ExpressService {
       rec.orderIds = built.created.orders.map((o) => o.id);
       swaps = built.swaps;
       unavailable = built.unavailable;
+      unavailableDetail = built.unavailableDetail;
       await redis.sadd(DRAFTS(rec.userId), ...rec.orderIds);
       await redis.expire(DRAFTS(rec.userId), 7 * 24 * 60 * 60);
     }
     const left = await redis.ttl(KEY(token));
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', left > 0 ? left : TTL_SECONDS);
-    return { ...(await view(token, rec)), swaps, unavailable };
+    return { ...(await view(token, rec)), swaps, unavailable, unavailableDetail };
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
