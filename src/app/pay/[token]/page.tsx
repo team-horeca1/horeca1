@@ -3,6 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { isRazorpayUserCancel } from '@/lib/razorpayClient';
 import { payExpress } from '@/lib/expressPayment';
+import { ANNA_CHAT_URL } from '@/lib/customerCare';
 
 interface Line { productId: string; name: string; packSize: string | null; quantity: number; unitPrice: number; lineTotal: number }
 interface PoView { orderId: string; orderNumber: string; vendor: string; subtotal: number; total: number; deliveryDate: string | null; lines: Line[] }
@@ -27,8 +28,13 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   }, [token]);
 
   useEffect(() => {
+    // The WhatsApp button lands in Anna's pop-up on the home page with today's Draft PO. Anna sends a token it did not make back here with ?direct=1.
+    if (!new URLSearchParams(window.location.search).has('direct')) {
+      window.location.replace(`${ANNA_CHAT_URL}/p/${encodeURIComponent(token)}`);
+      return;
+    }
     Promise.resolve().then(load).catch(() => setError('This pay link is not available.'));
-  }, [load]);
+  }, [load, token]);
 
   const pay = async () => {
     setBusy(true);
