@@ -195,6 +195,20 @@ export class ExpressService {
     return result;
   }
 
+  /**
+   * The customer closed Razorpay or the payment failed in the browser. Parks the link's unpaid submitted POs as abandoned
+   * (stock released, hidden from the supplier's list) so nothing unpaid sits with a supplier. Tapping Pay Now again resumes them.
+   */
+  async abandonPayment(token: string, razorpayOrderId: string) {
+    const rec = await readRecord(token);
+    if (rec.status === 'paid') return { processed: false, alreadyPaid: true };
+    const payments = await prisma.payment.findMany({ where: { razorpayOrderId }, select: { orderId: true } });
+    if (payments.length === 0 || payments.some((p) => !rec.orderIds.includes(p.orderId))) {
+      throw Errors.forbidden('This payment does not belong to this pay link');
+    }
+    return paymentService.failUnpaidCheckout(razorpayOrderId, 'Payment cancelled by customer');
+  }
+
   async confirmPayment(token: string, razorpayOrderId: string, razorpayPaymentId: string, razorpaySignature: string) {
     const rec = await readRecord(token);
     const linked = await prisma.payment.count({ where: { razorpayOrderId, orderId: { in: rec.orderIds } } });
