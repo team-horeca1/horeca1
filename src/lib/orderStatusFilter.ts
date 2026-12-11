@@ -2,10 +2,14 @@
  * Shared status-tab → Prisma where fragment for vendor + admin order lists.
  * Mirrors the brief filter aliases used on /vendor/orders.
  */
+/** An abandoned cart: submitted online order, never paid, parked by the payment sweep or a closed Razorpay window. */
+const abandonedCartWhere = { status: 'pending', abandonedAt: { not: null }, paymentStatus: { not: 'paid' } };
+
 export function buildOrderStatusWhere(statusParam?: string | null): Record<string, unknown> {
   let statusWhere: Record<string, unknown> = { status: { not: 'draft' } };
   if (!statusParam || statusParam === 'all' || statusParam === 'draft') {
-    return statusWhere;
+    // All Orders lists placed orders only. Abandoned carts live on their own Abandoned list.
+    return { ...statusWhere, NOT: abandonedCartWhere };
   }
 
   switch (statusParam) {
@@ -33,11 +37,8 @@ export function buildOrderStatusWhere(statusParam?: string | null): Record<strin
       statusWhere = { status: 'delivered' };
       break;
     case 'abandoned':
-      statusWhere = {
-        status: 'pending',
-        abandonedAt: { not: null },
-        paymentStatus: { not: 'paid' },
-      };
+      // Anna's Pay Now that was closed is not a lost cart, so those are kept off this list.
+      statusWhere = { ...abandonedCartWhere, events: { none: { payload: { path: ['via'], equals: 'express' } } } };
       break;
     case 'pending':
       statusWhere = { status: 'pending', abandonedAt: null };
