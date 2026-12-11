@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { Prisma, type OrderStatus } from '@prisma/client';
 import { emitEvent } from '@/events/emitter';
+import { redis } from '@/lib/redis';
 import { InventoryService } from '@/modules/inventory/inventory.service';
 import { FulfillmentRouterService } from '@/modules/fulfillment/fulfillmentRouter.service';
 import { Errors } from '@/middleware/errorHandler';
@@ -789,8 +790,9 @@ export class OrderService {
         });
       }
 
-      // 8. Emit events after transaction (not for drafts — nothing to notify yet)
-      if (!isDraft) {
+      // 8. Emit events after transaction (not for drafts — nothing to notify yet).
+      // Online-payment orders are announced when the money is captured (announceIfAwaitingPayment), not before.
+      if (!isDraft && input.paymentMethod !== 'online') {
         setImmediate(() => {
           for (const order of orders) {
             emitEvent('OrderCreated', {
@@ -830,6 +832,9 @@ export class OrderService {
       where.abandonedAt = null;
     } else if (status) {
       where.status = status as OrderStatus;
+    } else {
+      // All Orders lists placed orders only; abandoned carts have their own list.
+      where.NOT = { status: 'pending', abandonedAt: { not: null }, paymentStatus: { not: 'paid' } };
     }
     if (vendorId) where.vendorId = vendorId;
 
@@ -1081,8 +1086,39 @@ export class OrderService {
     return { grossUnitPrice, totalPrice: Math.round(grossUnitPrice * billedQty * 100) / 100 };
   }
 
+  /**
+   * Called once an online payment is captured. Online-payment orders are not announced (customer SMS with OTP,
+   * supplier alerts) when they are placed, so this sends the announcement now. Safe to call twice: it does nothing
+   * if the order was already announced.
+   */
+  async announceIfAwaitingPayment(orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true, orderNumber: true, userId: true, vendorId: true, totalAmount: true, paymentMethod: true,
+        items: { select: { productId: true, quantity: true } },
+      },
+    });
+    if (!order || order.paymentMethod !== 'online') return;
+    const announced = await prisma.notification.count({
+      where: { userId: order.userId, referenceId: order.id, referenceType: 'order', title: 'Order Placed' },
+    });
+    if (announced > 0) return;
+    // The notification row is written a moment after the event, so a lock stops a second capture path from announcing twice.
+    const first = await redis.set(`order:announce:${order.id}`, '1', 'EX', 3600, 'NX');
+    if (first !== 'OK') return;
+    emitEvent('OrderCreated', {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      userId: order.userId,
+      vendorId: order.vendorId,
+      totalAmount: Number(order.totalAmount),
+      items: order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+    });
+  }
+
   /** Submit a draft PO: draft → pending. Re-validates stock/MOV/credit, reserves, notifies. */
-  async submitDraft(orderId: string, ctx: OrderContext, paymentMethod?: string, customerPoNumber?: string) {
+  async submitDraft(orderId: string, ctx: OrderContext, paymentMethod?: string, customerPoNumber?: string, opts: { source?: 'express' } = {}) {
     return prisma.$transaction(async (tx) => {
       const order = await tx.order.findFirst({
         where: { id: orderId, userId: ctx.userId, status: 'draft' },
@@ -1154,7 +1190,7 @@ export class OrderService {
           action: ORDER_EVENT_ACTIONS.CREATED,
           fromStatus: 'draft',
           toStatus: 'pending',
-          payload: { orderNumber: order.orderNumber, via: 'submit_draft' },
+          payload: { orderNumber: order.orderNumber, via: opts.source === 'express' ? 'express' : 'submit_draft' },
         },
         {
           orderId: order.id,
@@ -1187,10 +1223,13 @@ export class OrderService {
         walletApplied: Number(order.walletApplied) > 0,
       });
 
-      setImmediate(() => emitEvent('OrderCreated', {
-        orderId: order.id, orderNumber: order.orderNumber, userId: ctx.userId,
-        vendorId: order.vendorId, totalAmount: Number(order.totalAmount), items,
-      }));
+      // Online-payment orders are announced when the money is captured, not when Pay Now is tapped.
+      if (effectivePaymentMethod !== 'online') {
+        setImmediate(() => emitEvent('OrderCreated', {
+          orderId: order.id, orderNumber: order.orderNumber, userId: ctx.userId,
+          vendorId: order.vendorId, totalAmount: Number(order.totalAmount), items,
+        }));
+      }
       return updated;
     }, { isolationLevel: 'Serializable' });
   }
