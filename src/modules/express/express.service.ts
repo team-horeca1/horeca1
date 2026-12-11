@@ -189,7 +189,7 @@ export class ExpressService {
     const orders = await prisma.order.findMany({ where: { id: { in: rec.orderIds }, userId: rec.userId }, select: { id: true, status: true } });
     if (orders.length !== rec.orderIds.length) throw Errors.notFound('Order');
     for (const o of orders) {
-      if (o.status === 'draft') await orderService.submitDraft(o.id, rec.ctx, 'online');
+      if (o.status === 'draft') await orderService.submitDraft(o.id, rec.ctx, 'online', undefined, { source: 'express' });
     }
     const result = await paymentService.initiate(rec.orderIds, rec.userId);
     return result;

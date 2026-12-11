@@ -381,6 +381,12 @@ export class PaymentService {
         userId: payment.userId,
         vendorId: payment.vendorId,
       });
+      // Online orders are announced to the customer and the supplier only now that the money is in.
+      try {
+        await orderService.announceIfAwaitingPayment(payment.orderId);
+      } catch (err) {
+        console.error('[Payment] Could not announce the paid order:', err);
+      }
     }
 
     try {

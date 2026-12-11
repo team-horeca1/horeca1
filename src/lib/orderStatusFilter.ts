@@ -5,13 +5,15 @@ const abandonedCartWhere = {
     { paymentStatus: { not: 'paid' } },
   ],
 };
+// Anna's Pay Now that was closed is not a lost cart: keep those off the Abandoned list.
+const abandonedListWhere = { AND: [...abandonedCartWhere.AND, { events: { none: { payload: { path: ['via'], equals: 'express' } } } }] };
 
 /**
  * Shared status-tab → Prisma where fragment for vendor + admin order lists.
  * Mirrors the brief filter aliases used on /vendor/orders.
  */
 export function buildOrderStatusWhere(statusParam?: string | null, excludeAbandoned = false): Record<string, unknown> {
-  if (statusParam === 'abandoned') return abandonedCartWhere;
+  if (statusParam === 'abandoned') return abandonedListWhere;
   const scope = excludeAbandoned ? { NOT: abandonedCartWhere } : {};
   let statusWhere: Record<string, unknown> = { status: { not: 'draft' } };
   if (!statusParam || statusParam === 'all' || statusParam === 'draft') {
