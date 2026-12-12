@@ -107,6 +107,20 @@ export function AnnaCartBridge() {
                             results.push({ productId: id, added: false });
                         }
                     }
+                    // addToCart answers before the server has saved the line, so check the server's own cart for each line before saying "added".
+                    const wanted = results.filter((r) => r.added).map((r) => r.productId);
+                    if (wanted.length) {
+                        let saved = new Set<string>();
+                        for (let attempt = 0; attempt < 5; attempt++) {
+                            await new Promise((r) => setTimeout(r, 500));
+                            try {
+                                const srv = (await dal.cart.get()) as { vendorGroups: Array<{ items: Array<{ productId: string }> }> };
+                                saved = new Set(srv.vendorGroups.flatMap((g) => g.items.map((i) => i.productId)));
+                            } catch { continue; }
+                            if (wanted.every((id) => saved.has(id))) break;
+                        }
+                        for (const r of results) if (r.added && !saved.has(r.productId)) r.added = false;
+                    }
                     return { ok: true, results };
                 }
                 case 'setQty': {

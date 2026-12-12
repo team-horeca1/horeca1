@@ -498,7 +498,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
                           .catch(() => {});
                         return;
                     }
-                    // Optimistic update on other API failures — use locally-computed effective price
+                    // Only a dropped connection (fetch itself failed) keeps the optimistic line. Any answer from the server is a real
+                    // refusal: say why and show the server's cart, so the customer never sees a line that was not saved.
+                    if (!(err instanceof TypeError)) {
+                        toast.error(msg || 'Could not add this item to your cart.');
+                        dal.cart.get()
+                          .then(apiData => applyApiCart(apiData as { vendorGroups: unknown[]; total: number }))
+                          .catch(() => {});
+                        return;
+                    }
                     setCart(prev => {
                         const existing = prev.find(i => i.productId === product.id);
                         if (existing) {
