@@ -6,8 +6,8 @@
  * Anna's server never touches the cart or the database. This component runs in the customer's own browser and login and calls the same
  * CartContext the rest of the storefront uses, so a draft PO made in the chat IS the cart PO: same code, same data, same checkout.
  *
- * Inert unless a message arrives from the Anna origin. Only the actions listed in `handle` exist; payments and checkout are never triggered here,
- * the customer opens /cart and uses the normal checkout.
+ * Inert unless a message arrives from the Anna origin. Only the actions listed in `handle` exist. The payment actions are `pay` (a pay link the chat holds) and `payCart` (the visitor's own site cart); `pay` runs the same
+ * express payment as /pay/[token] for a pay link token the chat holds; everything else goes through the normal cart and checkout.
  */
 
 import { useCallback, useEffect, useRef } from 'react';
@@ -15,6 +15,8 @@ import { useRouter } from 'next/navigation';
 import { useOptionalCart } from '@/context/CartContext';
 import { dal } from '@/lib/dal';
 import { ANNA_CHAT_URL } from '@/lib/customerCare';
+import { payExpress } from '@/lib/expressPayment';
+import { isRazorpayUserCancel } from '@/lib/razorpayClient';
 
 const ANNA_ORIGIN = (() => {
     try { return new URL(ANNA_CHAT_URL).origin; } catch { return ''; }
@@ -24,7 +26,7 @@ const MAX_ADD_LINES = 10;
 const MAX_OPS_PER_MINUTE = 60;
 const OPEN_PATHS = new Set(['/cart']);
 
-type Msg = { h1anna: 'cart'; id?: string; op: string; items?: unknown; productId?: unknown; qty?: unknown; path?: unknown };
+type Msg = { h1anna: 'cart'; id?: string; op: string; items?: unknown; productId?: unknown; qty?: unknown; path?: unknown; token?: unknown; orders?: unknown };
 
 function isMsg(v: unknown): v is Msg {
     if (typeof v !== 'object' || v === null) return false;
@@ -119,6 +121,46 @@ export function AnnaCartBridge() {
                     if (!id) return { ok: false, error: 'bad_item' };
                     c.removeFromCart(id);
                     return { ok: true };
+                }
+                case 'pay': {
+                    // Pay Now on today's order: opens Razorpay right here on the storefront page. The pay link token is only ever known to the customer it was made for.
+                    const token = typeof m.token === 'string' ? m.token : '';
+                    if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return { ok: false, error: 'bad_token' };
+                    const nums = Array.isArray(m.orders) ? m.orders.filter((x): x is string => typeof x === 'string').slice(0, 10) : [];
+                    try {
+                        await payExpress(token, nums);
+                        return { ok: true, paid: true };
+                    } catch (e) {
+                        if (isRazorpayUserCancel(e)) return { ok: false, error: 'cancelled', message: 'Payment cancelled. Your order is still here.' };
+                        return { ok: false, error: 'pay_failed', message: e instanceof Error ? e.message : 'Payment failed' };
+                    }
+                }
+                case 'payCart': {
+                    // Pay Now on the site-cart card: the server turns this visitor's own cart into draft POs (same suppliers, same prices), then Razorpay opens here as a pop-up.
+                    const c = ctxRef.current;
+                    if (!c || !c.purchaseAccess.allowed) return { ok: false, error: 'needs_login', message: 'Please sign in to pay.' };
+                    type PayLinkData = { token: string; total: number; cartTotal: number; orders: string[]; unavailable: string[]; paidProductIds: string[]; differs: boolean };
+                    let link: { success: boolean; data?: PayLinkData; error?: { code?: string; message?: string; vendor?: string; shortBy?: number; unavailable?: string[] } };
+                    try {
+                        const res = await fetch('/api/v1/cart/pay-link', { method: 'POST' });
+                        link = (await res.json()) as typeof link;
+                        if (res.status === 401) return { ok: false, error: 'needs_login', message: 'Please sign in to pay.' };
+                    } catch {
+                        return { ok: false, error: 'pay_failed', message: 'Could not start the payment. Please try again.' };
+                    }
+                    if (!link.success || !link.data) {
+                        const er = link.error ?? {};
+                        return { ok: false, error: er.code ?? 'pay_failed', message: er.message ?? 'Could not start the payment', vendor: er.vendor, shortBy: er.shortBy, unavailable: er.unavailable };
+                    }
+                    const d = link.data;
+                    try {
+                        await payExpress(d.token, d.orders);
+                        for (const id of d.paidProductIds) c.removeFromCart(id);
+                        return { ok: true, paid: true, total: d.total, orders: d.orders, unavailable: d.unavailable };
+                    } catch (e) {
+                        if (isRazorpayUserCancel(e)) return { ok: false, error: 'cancelled', message: 'Payment cancelled. Your cart is still here.' };
+                        return { ok: false, error: 'pay_failed', message: e instanceof Error ? e.message : 'Payment failed' };
+                    }
                 }
                 case 'open': {
                     const path = typeof m.path === 'string' ? m.path : '';
