@@ -27,6 +27,8 @@ interface ExpressRecord {
   ctx: OrderContext;
   orderIds: string[];
   status: 'open' | 'paid';
+  /** 'cart' = built from the customer's own site cart; absent or 'daily' = the WhatsApp daily order. */
+  kind?: 'daily' | 'cart';
   createdAt: string;
 }
 
@@ -98,7 +100,7 @@ export class ExpressService {
 
     const active = await loadActiveContext(user.id, null, null);
     if (!active || !active.activeOutletId) throw Errors.badRequest('Customer has no saved delivery address');
-    await this.clearOpenDrafts(user.id);
+    await this.clearOpenDrafts(user.id, 'daily');
     const ctx: OrderContext = { userId: user.id, businessAccountId: active.activeBusinessAccountId, outletId: active.activeOutletId };
 
     const requested = new Map<string, number>();
@@ -138,10 +140,10 @@ export class ExpressService {
       if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
     }
     if (requested.size === 0) throw Errors.badRequest('No items to order');
-    await this.clearOpenDrafts(ctx.userId);
+    await this.clearOpenDrafts(ctx.userId, 'cart');
     const { created, unavailable, unavailableDetail } = await this.buildDrafts(ctx.userId, ctx, requested, { keepSuppliers: true });
     const token = crypto.randomBytes(24).toString('base64url');
-    const rec: ExpressRecord = { userId: ctx.userId, ctx, orderIds: created.orders.map((o) => o.id), status: 'open', createdAt: new Date().toISOString() };
+    const rec: ExpressRecord = { userId: ctx.userId, ctx, orderIds: created.orders.map((o) => o.id), status: 'open', kind: 'cart', createdAt: new Date().toISOString() };
     await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
     if (rec.orderIds.length) {
       await redis.sadd(DRAFTS(ctx.userId), ...rec.orderIds);
@@ -264,23 +266,30 @@ export class ExpressService {
   }
 
   /** A new link replaces the customer's earlier unpaid express drafts, so abandoned links do not pile up in their order list. Paid orders are never touched. */
-  private async clearOpenDrafts(userId: string) {
-    // The older unpaid pay links go with their drafts, so a replaced link stops working instead of showing an empty order. A paid link is kept.
+  /**
+   * Replaces this customer's older unpaid pay links of ONE kind, with their drafts. The daily WhatsApp order and the customer's own site cart are
+   * separate orders: building one must never wipe the other. A paid link is kept. Links made before kinds existed count as daily.
+   */
+  private async clearOpenDrafts(userId: string, kind: 'daily' | 'cart') {
+    const drop: string[] = [];
     for (const t of await redis.smembers(TOKENS(userId))) {
       const raw = await redis.get(KEY(t));
-      if (raw && (JSON.parse(raw) as ExpressRecord).status === 'open') await redis.del(KEY(t));
+      if (!raw) { await redis.srem(TOKENS(userId), t); continue; }
+      const rec = JSON.parse(raw) as ExpressRecord;
+      if (rec.status !== 'open' || (rec.kind ?? 'daily') !== kind) continue;
+      await redis.del(KEY(t));
+      await redis.srem(TOKENS(userId), t);
+      drop.push(...rec.orderIds);
     }
-    await redis.del(TOKENS(userId));
-    const ids = await redis.smembers(DRAFTS(userId));
-    for (const id of ids) {
+    for (const id of drop) {
       try {
         const stillDraft = await prisma.order.findFirst({ where: { id, userId, status: 'draft' }, select: { id: true } });
         if (stillDraft) await orderService.delete(id, userId);
       } catch (err) {
         console.error('[Express] Could not clear an old draft:', err);
       }
+      await redis.srem(DRAFTS(userId), id);
     }
-    await redis.del(DRAFTS(userId));
   }
 
   async preview(token: string): Promise<ExpressLinkView> {
