@@ -778,8 +778,9 @@ export class OrderService {
       }
 
       // 7. Clear only cart lines for vendors that were placed (partial checkout
-      // must not wipe unselected vendor groups).
-      const cart = await tx.cart.findFirst({
+      // must not wipe unselected vendor groups). A saved draft places nothing, so it leaves the cart alone:
+      // Anna builds draft POs for the daily order and the pay link, and those must not empty what the customer put in the cart.
+      const cart = isDraft ? null : await tx.cart.findFirst({
         where: { userId, businessAccountId, outletId },
         select: { id: true },
       });
