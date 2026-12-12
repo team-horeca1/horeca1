@@ -127,6 +127,31 @@ export class ExpressService {
   }
 
 
+  /**
+   * Pay link for a signed-in customer's own site cart (Anna's site-cart card). The cart owner is known from the login, so no mobile or secret is
+   * involved. The suppliers the customer chose are kept (no cheapest swap) so the POs match the cart; lines with no stock are left off and reported.
+   * Earlier unpaid links and drafts of this customer are replaced.
+   */
+  async createLinkForCart(ctx: OrderContext, lines: ExpressLineInput[]): Promise<ExpressLinkView> {
+    const requested = new Map<string, number>();
+    for (const l of lines) {
+      if (l.quantity > 0) requested.set(l.productId, (requested.get(l.productId) ?? 0) + Math.floor(l.quantity));
+    }
+    if (requested.size === 0) throw Errors.badRequest('No items to order');
+    await this.clearOpenDrafts(ctx.userId);
+    const { created, unavailable, unavailableDetail } = await this.buildDrafts(ctx.userId, ctx, requested, { keepSuppliers: true });
+    const token = crypto.randomBytes(24).toString('base64url');
+    const rec: ExpressRecord = { userId: ctx.userId, ctx, orderIds: created.orders.map((o) => o.id), status: 'open', createdAt: new Date().toISOString() };
+    await redis.set(KEY(token), JSON.stringify(rec), 'EX', TTL_SECONDS);
+    if (rec.orderIds.length) {
+      await redis.sadd(DRAFTS(ctx.userId), ...rec.orderIds);
+      await redis.expire(DRAFTS(ctx.userId), 7 * 24 * 60 * 60);
+    }
+    await redis.sadd(TOKENS(ctx.userId), token);
+    await redis.expire(TOKENS(ctx.userId), TTL_SECONDS);
+    return { ...(await view(token, rec)), unavailable, unavailableDetail };
+  }
+
   /** Read-only: what the stock check sees for these products, for the customer who owns `mobile` (their delivery pincode). Store, outlet, quantities, verdict. */
   async stockCheck(input: { mobile: string; lines: ExpressLineInput[] }) {
     const variants = phoneLookupVariants(input.mobile);
@@ -141,15 +166,19 @@ export class ExpressService {
   }
 
   /** Price and store draft POs (one per supplier) for these products: cheapest supplier per product, real prices and bulk slabs from OrderService. */
-  private async buildDrafts(userId: string, ctx: OrderContext, requested: Map<string, number>) {
+  private async buildDrafts(userId: string, ctx: OrderContext, requested: Map<string, number>, opts: { keepSuppliers?: boolean } = {}) {
     const outletRow = await prisma.outlet.findUnique({ where: { id: ctx.outletId }, select: { pincode: true, city: true, state: true } });
     // Cheapest supplier per product (same master product, serves this pincode, in stock, supplier minimum still met).
-    const picked = await pickCheapest(
-      [...requested].map(([productId, quantity]) => ({ productId, quantity })),
-      { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
-    );
+    // A site cart keeps the suppliers the customer chose (keepSuppliers); a WhatsApp daily list takes the cheapest supplier.
+    const requestedLines = [...requested].map(([productId, quantity]) => ({ productId, quantity }));
+    const picked = opts.keepSuppliers
+      ? { lines: requestedLines, swaps: [] as Swap[] }
+      : await pickCheapest(
+          requestedLines,
+          { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] },
+        );
     const customer = { userId: userId, businessAccountId: ctx.businessAccountId, outletId: ctx.outletId, outletPincode: outletRow?.pincode ?? null, outletCity: outletRow?.city ?? null, outletState: outletRow?.state ?? null, tags: [] };
-    const settled = await settleStock(picked.lines, customer);
+    const settled = await settleStock(picked.lines, customer, { allowSwap: !opts.keepSuppliers });
     const wanted = new Map<string, number>();
     for (const l of settled.lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.quantity);
     if (wanted.size === 0) return { created: { orders: [] as Array<{ id: string }> }, swaps: picked.swaps, unavailable: settled.unavailable, unavailableDetail: settled.detail };

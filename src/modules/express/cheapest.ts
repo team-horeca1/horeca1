@@ -105,7 +105,7 @@ export async function pickCheapest(lines: PickLine[], customer: CustomerContext)
  */
 export interface Unavailable { name: string; store: string | null; outletId: string | null; reason: string }
 
-export async function settleStock(lines: PickLine[], customer: CustomerContext): Promise<{ lines: PickLine[]; unavailable: string[]; detail: Unavailable[] }> {
+export async function settleStock(lines: PickLine[], customer: CustomerContext, opts: { allowSwap?: boolean } = {}): Promise<{ lines: PickLine[]; unavailable: string[]; detail: Unavailable[] }> {
   const kept: PickLine[] = [];
   const detail: Unavailable[] = [];
   let rows: Awaited<ReturnType<typeof checkStoreStock>> = [];
@@ -121,7 +121,8 @@ export async function settleStock(lines: PickLine[], customer: CustomerContext):
     if (!own || own.verdict === 'ok') { kept.push(line); continue; }
     try {
       let best: { id: string; price: number } | null = null;
-      if (own.verdict === 'out' || own.verdict === 'fault') {
+      // allowSwap false: the customer chose this supplier (a site cart), so a line with no stock is left off and reported, never moved to another supplier.
+      if (opts.allowSwap !== false && (own.verdict === 'out' || own.verdict === 'fault')) {
         const p = await prisma.product.findUnique({ where: { id: line.productId }, select: { masterProductId: true, vendorId: true } });
         if (p?.masterProductId) {
           const rivals = await prisma.product.findMany({
