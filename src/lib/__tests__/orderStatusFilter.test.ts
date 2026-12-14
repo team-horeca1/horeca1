@@ -89,12 +89,14 @@ describe('row helpers and labels', () => {
   });
   it('labels payment mode and status without reusing "Pending"', () => {
     expect(paymentModeLabel('po_number')).toBe('Pay by PO');
+    expect(paymentModeLabel('razorpay')).toBe('Online (UPI / Card)');
     expect(paymentModeLabel(null)).toBe('Not set');
     expect(paymentStatusLabel('unpaid')).toBe('Unpaid');
     expect(paymentStatusLabel('partial')).toBe('Part paid');
   });
   it('maps the wallet filter to both stored names', () => {
     expect(buildPaymentMethodWhere('wallet')).toEqual({ paymentMethod: { in: ['wallet', 'h1_wallet'] } });
+    expect(buildPaymentMethodWhere('online')).toEqual({ paymentMethod: { in: ['online', 'razorpay'] } });
     expect(buildPaymentMethodWhere('po_number')).toEqual({ paymentMethod: 'po_number' });
   });
 });

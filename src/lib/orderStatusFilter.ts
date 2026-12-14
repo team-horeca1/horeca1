@@ -83,6 +83,9 @@ export function buildPaymentMethodWhere(
   if (paymentMethod === 'cash' || paymentMethod === 'cod') {
     return { paymentMethod: { in: ['cod', 'cash'] } };
   }
+  if (paymentMethod === 'online') {
+    return { paymentMethod: { in: ['online', 'razorpay'] } };
+  }
   if (paymentMethod === 'wallet') {
     return { paymentMethod: { in: ['wallet', 'h1_wallet'] } };
   }

@@ -1,6 +1,7 @@
 /** How the customer chose to pay. Labels for the Payment Mode column. */
 const PAYMENT_MODE_LABELS: Record<string, string> = {
   online: 'Online (UPI / Card)',
+  razorpay: 'Online (UPI / Card)',
   cod: 'Cash on delivery',
   cash: 'Cash on delivery',
   po_number: 'Pay by PO',
