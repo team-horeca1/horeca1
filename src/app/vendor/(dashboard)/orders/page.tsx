@@ -13,7 +13,7 @@ import OrderWorkspace from '@/components/features/vendor/OrderWorkspace';
 import { OrderListFilters } from '@/components/features/orders/OrderListFilters';
 import { OrderPaymentBadge } from '@/components/features/orders/OrderPaymentBadge';
 import { OrderStatusBadge, OrderStatusSelect } from '@/components/features/orders/OrderStatusSelect';
-import { orderStatusLabel, VENDOR_ORDER_STATUS_TABS } from '@/components/features/orders/orderStatus';
+import { orderStatusLabel } from '@/components/features/orders/orderStatus';
 
 interface VendorOrder {
     id: string;
@@ -418,7 +418,6 @@ export default function VendorOrdersPage() {
             </div>
 
             <OrderListFilters
-              tabs={VENDOR_ORDER_STATUS_TABS}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 dateFrom={dateFrom}
