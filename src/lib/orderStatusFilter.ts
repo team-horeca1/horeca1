@@ -1,20 +1,27 @@
-const abandonedCartWhere = {
+/**
+ * An order that is not confirmed yet: an online order whose payment has not been captured.
+ * It is either flagged abandoned (Razorpay closed, payment failed) or still unflagged because the
+ * customer simply closed the tab. Offline methods (COD, Pay by PO, credit, cheque, bank transfer)
+ * are confirmed at placement and never count here.
+ */
+const unconfirmedOrderWhere = {
   AND: [
     { status: 'pending' },
-    { abandonedAt: { not: null } },
     { paymentStatus: { not: 'paid' } },
+    { OR: [{ abandonedAt: { not: null } }, { paymentMethod: 'online' }] },
   ],
 };
 // Anna's Pay Now that was closed is not a lost cart: keep those off the Abandoned list.
-const abandonedListWhere = { AND: [...abandonedCartWhere.AND, { events: { none: { payload: { path: ['via'], equals: 'express' } } } }] };
+const abandonedListWhere = { AND: [...unconfirmedOrderWhere.AND, { events: { none: { payload: { path: ['via'], equals: 'express' } } } }] };
 
 /**
  * Shared status-tab → Prisma where fragment for vendor + admin order lists.
  * Mirrors the brief filter aliases used on /vendor/orders.
  */
-export function buildOrderStatusWhere(statusParam?: string | null, excludeAbandoned = false): Record<string, unknown> {
+export function buildOrderStatusWhere(statusParam?: string | null, excludeAbandoned = true): Record<string, unknown> {
   if (statusParam === 'abandoned') return abandonedListWhere;
-  const scope = excludeAbandoned ? { NOT: abandonedCartWhere } : {};
+  // Order lists show confirmed orders only. Unconfirmed online orders live on the Abandoned list.
+  const scope = excludeAbandoned ? { NOT: unconfirmedOrderWhere } : {};
   let statusWhere: Record<string, unknown> = { status: { not: 'draft' } };
   if (!statusParam || statusParam === 'all' || statusParam === 'draft') {
     return { ...scope, ...statusWhere };
@@ -45,7 +52,7 @@ export function buildOrderStatusWhere(statusParam?: string | null, excludeAbando
       statusWhere = { status: 'delivered' };
       break;
     case 'pending':
-      statusWhere = { status: 'pending', abandonedAt: null };
+      statusWhere = { status: 'pending' };
       break;
     default:
       statusWhere = { status: statusParam };
@@ -75,6 +82,9 @@ export function buildPaymentMethodWhere(
   }
   if (paymentMethod === 'cash' || paymentMethod === 'cod') {
     return { paymentMethod: { in: ['cod', 'cash'] } };
+  }
+  if (paymentMethod === 'wallet') {
+    return { paymentMethod: { in: ['wallet', 'h1_wallet'] } };
   }
   return { paymentMethod };
 }

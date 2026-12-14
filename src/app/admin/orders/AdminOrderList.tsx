@@ -19,7 +19,8 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { personFirstCustomerLabel } from '@/lib/customerLabel';
-import { isAbandonedCart } from '@/lib/abandonedOrder';
+import { isAbandonedCart, isAwaitingOnlinePayment } from '@/lib/abandonedOrder';
+import { paymentModeLabel } from '@/lib/paymentMode';
 import { OrderListFilters } from '@/components/features/orders/OrderListFilters';
 import { OrderPaymentBadge } from '@/components/features/orders/OrderPaymentBadge';
 import { OrderStatusBadge, OrderStatusSelect } from '@/components/features/orders/OrderStatusSelect';
@@ -33,6 +34,7 @@ interface AdminOrder {
   totalAmount: number;
   paymentStatus: string;
   paymentMethod?: string | null;
+  customerPoNumber?: string | null;
   createdAt: string;
   vendor: { id: string; businessName: string };
   user: { id: string; fullName: string; email: string; businessName?: string | null };
@@ -43,11 +45,23 @@ interface AdminOrder {
 
 const PAGE_SIZE = 20;
 
+type OrderStats = { totalOrders: number; pending: number; delivered: number; totalValue: number };
+
+/** Not a confirmed order yet: abandoned, or an online order still waiting for payment. */
+function isUnconfirmed(order: AdminOrder): boolean {
+  return isAbandonedCart(order) || isAwaitingOnlinePayment(order);
+}
+
+function unconfirmedLabel(order: AdminOrder): string {
+  return isAbandonedCart(order) ? 'Abandoned' : 'Awaiting payment';
+}
+
 export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnly?: boolean }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTab, setSelectedTab] = useState('all');
   const activeTab = abandonedOnly ? 'abandoned' : selectedTab;
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dateFrom, setDateFrom] = useState('');
@@ -114,6 +128,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
       if (!res.ok || !json.success) throw new Error('Could not load orders.');
       if (controller.signal.aborted) return;
       setOrders(json.data.orders);
+      if (json.data.stats) setStats(json.data.stats as OrderStats);
       setCursor(json.data.nextCursor);
       setHasMore(json.data.hasMore);
     } catch {
@@ -181,12 +196,11 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
     }
   };
 
-  const totalOrdersCount = orders.length;
-  const pendingOrdersCount = orders.filter(
-    (o) => o.status === 'pending' || o.status === 'confirmed',
-  ).length;
-  const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
-  const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+  // Tiles come from the server (whole result set). A dash shows until the first load returns.
+  const totalOrdersCount = stats ? stats.totalOrders.toLocaleString('en-IN') : '-';
+  const pendingOrdersCount = stats ? stats.pending.toLocaleString('en-IN') : '-';
+  const deliveredCount = stats ? stats.delivered.toLocaleString('en-IN') : '-';
+  const totalRevenue = stats?.totalValue ?? 0;
 
   return (
     <div className="space-y-5 lg:space-y-8">
@@ -264,7 +278,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
               Total Value
             </span>
             <span className="text-[20px] font-black text-[#1F2937] leading-none mt-1.5 inline-block tabular-nums">
-              ₹{totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+              {stats ? `₹${totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '-'}
             </span>
           </div>
         </div>
@@ -339,9 +353,13 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
                     </div>
                     <OrderStatusBadge
                       status={order.status}
-                      abandoned={isAbandonedCart(order)}
+                      abandoned={isUnconfirmed(order)}
                       className="shrink-0 rounded-full px-2.5 py-1"
                     />
+                  </div>
+                  <div className="flex items-center gap-2 mt-2 text-[12px] text-[#6B7280]">
+                    <span className="font-semibold text-[#374151]">{paymentModeLabel(order.paymentMethod)}</span>
+                    <OrderPaymentBadge paymentStatus={order.paymentStatus} />
                   </div>
                   <div className="flex items-center justify-between mt-2">
                     <p className="text-[14px] font-bold text-[#111827] tabular-nums">
@@ -358,7 +376,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
               ))}
             </div>
             <div className="hidden md:block overflow-x-auto w-full">
-              <table className="w-full border-collapse text-left text-[13px] min-w-[1100px]">
+              <table className="w-full border-collapse text-left text-[13px] min-w-[1280px]">
                 <thead>
                   <tr className="bg-[#F9FAFB] border-b border-[#EEEEEE] text-[11px] font-bold text-[#6B7280] uppercase tracking-wider">
                     <th className="px-6 py-4 font-bold text-left w-[160px]">Order ID</th>
@@ -366,14 +384,15 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
                     <th className="px-6 py-4 font-bold min-w-[160px]">Vendor Partner</th>
                     <th className="px-6 py-4 font-bold w-[120px] text-right">Total Amount</th>
                     <th className="px-6 py-4 font-bold w-[140px] text-center">Date Created</th>
-                    <th className="px-6 py-4 font-bold w-[110px] text-center">Payment</th>
-                    <th className="px-6 py-4 font-bold w-[180px] text-center">Status</th>
+                    <th className="px-6 py-4 font-bold w-[150px] text-center">Payment Mode</th>
+                    <th className="px-6 py-4 font-bold w-[110px] text-center">Payment Status</th>
+                    <th className="px-6 py-4 font-bold w-[180px] text-center">Order Status</th>
                     <th className="px-6 py-4 font-bold text-right pr-8 w-[160px]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3F4F6]">
                   {orders.map((order) => {
-                    const abandoned = isAbandonedCart(order);
+                    const unconfirmed = isUnconfirmed(order);
                     return (
                       <tr key={order.id} className="group hover:bg-[#F9FAFB]/50 transition-colors">
                         <td className="px-6 py-4 text-left font-bold text-[#111827] text-[13px] font-mono tabular-nums">
@@ -417,16 +436,29 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
                           </div>
                         </td>
                         <td className="px-6 py-4 text-center">
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span className="text-[12px] font-bold text-[#374151] whitespace-nowrap">
+                              {paymentModeLabel(order.paymentMethod)}
+                            </span>
+                            {order.paymentMethod === 'po_number' && order.customerPoNumber && (
+                              <span className="text-[11px] text-[#9CA3AF] font-mono max-w-[130px] truncate" title={order.customerPoNumber}>
+                                PO {order.customerPoNumber}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-center">
                           <OrderPaymentBadge paymentStatus={order.paymentStatus} />
                         </td>
                         <td className="px-6 py-4 text-center">
                           <OrderStatusSelect
                             status={order.status}
-                            abandoned={abandoned}
+                            abandoned={unconfirmed}
+                            abandonedLabel={unconfirmed ? unconfirmedLabel(order) : undefined}
                             busy={busyId === order.id}
                             title={
-                              abandoned
-                                ? 'Abandoned cart. Payment turns this into a normal order.'
+                              unconfirmed
+                                ? 'Not a confirmed order. Payment turns this into a normal order.'
                                 : undefined
                             }
                             onChange={(next) => updateOrderStatus(order.id, next)}

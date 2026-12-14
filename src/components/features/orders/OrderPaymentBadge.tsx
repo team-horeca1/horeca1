@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { ORDER_PAYMENT_STYLE } from '@/components/features/orders/orderStatus';
+import { paymentStatusLabel } from '@/lib/paymentMode';
 
 export function OrderPaymentBadge({
   paymentStatus,
@@ -18,7 +19,7 @@ export function OrderPaymentBadge({
         className,
       )}
     >
-      {paymentStatus}
+      {paymentStatusLabel(paymentStatus)}
     </span>
   );
 }

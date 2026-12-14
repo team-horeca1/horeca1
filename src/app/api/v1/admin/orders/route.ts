@@ -31,14 +31,12 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
     const paymentStatus = params.get('paymentStatus') || undefined;
     const paymentMethod = params.get('paymentMethod') || undefined;
 
-    let statusWhere = buildOrderStatusWhere(statusParam, params.get('excludeAbandoned') === 'true');
+    const statusWhere = buildOrderStatusWhere(statusParam, params.get('excludeAbandoned') !== 'false');
     const createdAtFilter = buildCreatedAtFilter(dateFrom, dateTo);
-    if (createdAtFilter) {
-      statusWhere = { ...statusWhere, createdAt: createdAtFilter };
-    }
 
-    const where: Record<string, unknown> = {
-      ...statusWhere,
+    // Every filter except the status tab, so the summary tiles stay the same on every tab.
+    const filterWhere: Record<string, unknown> = {
+      ...(createdAtFilter && { createdAt: createdAtFilter }),
       ...(vendorId && { vendorId }),
       ...(customerId && { userId: customerId }),
       ...(q && {
@@ -53,6 +51,26 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
       ...(paymentStatus && { paymentStatus }),
       ...buildPaymentMethodWhere(paymentMethod),
     };
+
+    const where: Record<string, unknown> = { ...statusWhere, ...filterWhere };
+
+    // Summary tiles: whole result set across all pages, confirmed orders only (no abandoned, no drafts).
+    let stats: { totalOrders: number; pending: number; delivered: number; totalValue: number } | null = null;
+    if (!cursor && statusParam !== 'abandoned') {
+      const grouped = await prisma.order.groupBy({
+        by: ['status'],
+        where: { ...buildOrderStatusWhere(undefined, true), ...filterWhere },
+        _count: { _all: true },
+        _sum: { totalAmount: true },
+      });
+      stats = { totalOrders: 0, pending: 0, delivered: 0, totalValue: 0 };
+      for (const g of grouped) {
+        stats.totalOrders += g._count._all;
+        if (g.status === 'pending') stats.pending += g._count._all;
+        if (g.status === 'delivered') stats.delivered += g._count._all;
+        if (g.status !== 'cancelled') stats.totalValue += Number(g._sum.totalAmount ?? 0);
+      }
+    }
 
     const orders = await prisma.order.findMany({
       where,
@@ -71,6 +89,7 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
         totalAmount: true,
         paymentMethod: true,
         paymentStatus: true,
+        customerPoNumber: true,
         abandonedAt: true,
         deliveryDate: true,
         createdAt: true,
@@ -110,6 +129,7 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
         })),
         nextCursor,
         hasMore,
+        stats,
       },
     });
   } catch (error) {
