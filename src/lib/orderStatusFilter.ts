@@ -2,14 +2,29 @@
  * Shared status-tab → Prisma where fragment for vendor + admin order lists.
  * Mirrors the brief filter aliases used on /vendor/orders.
  */
-/** An abandoned cart: submitted online order, never paid, parked by the payment sweep or a closed Razorpay window. */
-const abandonedCartWhere = { status: 'pending', abandonedAt: { not: null }, paymentStatus: { not: 'paid' } };
+/**
+ * An order that is not confirmed yet: an online order whose payment has not been captured.
+ * It is either flagged abandoned (Razorpay closed, payment failed) or still unflagged because the
+ * customer simply closed the tab. Offline methods (COD, Pay by PO, credit, cheque, bank transfer)
+ * are confirmed at placement and never count here.
+ */
+const unconfirmedOrderWhere = {
+  AND: [
+    { status: 'pending' },
+    { paymentStatus: { not: 'paid' } },
+    { OR: [{ abandonedAt: { not: null } }, { paymentMethod: 'online' }] },
+  ],
+};
+// Anna's Pay Now that was closed is not a lost cart, so those are kept off the Abandoned list.
+const abandonedListWhere = {
+  AND: [...unconfirmedOrderWhere.AND, { events: { none: { payload: { path: ['via'], equals: 'express' } } } }],
+};
 
 export function buildOrderStatusWhere(statusParam?: string | null): Record<string, unknown> {
   let statusWhere: Record<string, unknown> = { status: { not: 'draft' } };
   if (!statusParam || statusParam === 'all' || statusParam === 'draft') {
-    // All Orders lists placed orders only. Abandoned carts live on their own Abandoned list.
-    return { ...statusWhere, NOT: abandonedCartWhere };
+    // Order lists show confirmed orders only. Unconfirmed online orders live on the Abandoned list.
+    return { ...statusWhere, NOT: unconfirmedOrderWhere };
   }
 
   switch (statusParam) {
@@ -37,11 +52,9 @@ export function buildOrderStatusWhere(statusParam?: string | null): Record<strin
       statusWhere = { status: 'delivered' };
       break;
     case 'abandoned':
-      // Anna's Pay Now that was closed is not a lost cart, so those are kept off this list.
-      statusWhere = { ...abandonedCartWhere, events: { none: { payload: { path: ['via'], equals: 'express' } } } };
-      break;
+      return abandonedListWhere;
     case 'pending':
-      statusWhere = { status: 'pending', abandonedAt: null };
+      statusWhere = { status: 'pending', NOT: unconfirmedOrderWhere };
       break;
     default:
       statusWhere = { status: statusParam };
@@ -71,6 +84,12 @@ export function buildPaymentMethodWhere(
   }
   if (paymentMethod === 'cash' || paymentMethod === 'cod') {
     return { paymentMethod: { in: ['cod', 'cash'] } };
+  }
+  if (paymentMethod === 'online') {
+    return { paymentMethod: { in: ['online', 'razorpay'] } };
+  }
+  if (paymentMethod === 'wallet') {
+    return { paymentMethod: { in: ['wallet', 'h1_wallet'] } };
   }
   return { paymentMethod };
 }

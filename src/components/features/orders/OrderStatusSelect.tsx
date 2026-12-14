@@ -11,6 +11,8 @@ import {
 type Props = {
   status: string;
   abandoned?: boolean;
+  /** Text for the non-order state, e.g. "Awaiting payment". Defaults to "Abandoned". */
+  abandonedLabel?: string;
   busy?: boolean;
   disabled?: boolean;
   onChange: (next: string) => void;
@@ -21,6 +23,7 @@ type Props = {
 export function OrderStatusSelect({
   status,
   abandoned = false,
+  abandonedLabel = 'Abandoned',
   busy = false,
   disabled = false,
   onChange,
@@ -43,7 +46,7 @@ export function OrderStatusSelect({
             ORDER_STATUS_STYLE[styleKey] || 'bg-gray-100 text-gray-700 border-gray-200',
           )}
         >
-          {abandoned && <option value="abandoned">Abandoned</option>}
+          {abandoned && <option value="abandoned">{abandonedLabel}</option>}
           {!ORDER_STATUS_OPTIONS.includes(status as (typeof ORDER_STATUS_OPTIONS)[number]) && (
             <option value={status} disabled className="bg-white text-gray-800 capitalize">
               {orderStatusLabel(status)}
