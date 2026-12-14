@@ -31,7 +31,7 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
     const paymentStatus = params.get('paymentStatus') || undefined;
     const paymentMethod = params.get('paymentMethod') || undefined;
 
-    let statusWhere = buildOrderStatusWhere(statusParam, params.get('excludeAbandoned') === 'true');
+    let statusWhere = buildOrderStatusWhere(statusParam, params.get('excludeAbandoned') !== 'false');
     const createdAtFilter = buildCreatedAtFilter(dateFrom, dateTo);
     if (createdAtFilter) {
       statusWhere = { ...statusWhere, createdAt: createdAtFilter };
@@ -71,6 +71,7 @@ export const GET = adminOnly(async (req: NextRequest, ctx) => {
         totalAmount: true,
         paymentMethod: true,
         paymentStatus: true,
+        customerPoNumber: true,
         abandonedAt: true,
         deliveryDate: true,
         createdAt: true,

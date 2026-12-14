@@ -113,8 +113,12 @@ export function OrderListFilters({
           <option value="">All Methods</option>
           <option value="cod">Cash / COD</option>
           <option value="online">Online</option>
+          <option value="po_number">Pay by PO</option>
+          <option value="bank_transfer">Bank transfer</option>
+          <option value="cheque">Cheque</option>
           <option value="credit">Credit</option>
           <option value="vendor_credit">Vendor Credit</option>
+          <option value="wallet">Horeca1 wallet</option>
         </select>
         {vendors && onVendorIdChange && (
           <select
