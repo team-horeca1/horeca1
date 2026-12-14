@@ -45,6 +45,8 @@ interface AdminOrder {
 
 const PAGE_SIZE = 20;
 
+type OrderStats = { totalOrders: number; pending: number; delivered: number; totalValue: number };
+
 /** Not a confirmed order yet: abandoned, or an online order still waiting for payment. */
 function isUnconfirmed(order: AdminOrder): boolean {
   return isAbandonedCart(order) || isAwaitingOnlinePayment(order);
@@ -59,6 +61,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
   const [selectedTab, setSelectedTab] = useState('all');
   const activeTab = abandonedOnly ? 'abandoned' : selectedTab;
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dateFrom, setDateFrom] = useState('');
@@ -125,6 +128,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
       if (!res.ok || !json.success) throw new Error('Could not load orders.');
       if (controller.signal.aborted) return;
       setOrders(json.data.orders);
+      if (json.data.stats) setStats(json.data.stats as OrderStats);
       setCursor(json.data.nextCursor);
       setHasMore(json.data.hasMore);
     } catch {
@@ -192,12 +196,11 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
     }
   };
 
-  const totalOrdersCount = orders.length;
-  const pendingOrdersCount = orders.filter(
-    (o) => o.status === 'pending' || o.status === 'confirmed',
-  ).length;
-  const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
-  const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+  // Tiles come from the server (whole result set). A dash shows until the first load returns.
+  const totalOrdersCount = stats ? stats.totalOrders.toLocaleString('en-IN') : '-';
+  const pendingOrdersCount = stats ? stats.pending.toLocaleString('en-IN') : '-';
+  const deliveredCount = stats ? stats.delivered.toLocaleString('en-IN') : '-';
+  const totalRevenue = stats?.totalValue ?? 0;
 
   return (
     <div className="space-y-5 lg:space-y-8">
@@ -275,7 +278,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
               Total Value
             </span>
             <span className="text-[20px] font-black text-[#1F2937] leading-none mt-1.5 inline-block tabular-nums">
-              ₹{totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+              {stats ? `₹${totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '-'}
             </span>
           </div>
         </div>
