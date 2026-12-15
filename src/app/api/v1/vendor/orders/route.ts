@@ -35,7 +35,8 @@ export const GET = vendorOnly(async (req: NextRequest, ctx) => {
     const paymentStatus = params.get('paymentStatus') || undefined;
     const paymentMethod = params.get('paymentMethod') || undefined;
 
-    let statusWhere = buildOrderStatusWhere(statusParam);
+    // The Abandoned list is admin-only. A supplier asking for it gets the normal list.
+    let statusWhere = buildOrderStatusWhere(statusParam === 'abandoned' ? 'all' : statusParam);
     const createdAtFilter = buildCreatedAtFilter(dateFrom, dateTo);
     if (createdAtFilter) {
       statusWhere = { ...statusWhere, createdAt: createdAtFilter };

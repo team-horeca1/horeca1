@@ -29,6 +29,8 @@ type Props = {
   onClear: () => void;
   today?: string;
   className?: string;
+  /** Status tabs to show. Defaults to all tabs (admin). */
+  tabs?: readonly OrderStatusTab[];
 };
 
 export function OrderListFilters({
@@ -49,13 +51,14 @@ export function OrderListFilters({
   onClear,
   today,
   className,
+  tabs = ORDER_STATUS_TABS,
 }: Props) {
   const maxDate = today ?? new Date().toISOString().slice(0, 10);
 
   return (
     <div className={cn('space-y-3', className)}>
       <div className="flex items-center gap-2 flex-wrap">
-        {ORDER_STATUS_TABS.map((tab: OrderStatusTab) => (
+        {tabs.map((tab: OrderStatusTab) => (
           <button
             key={tab}
             type="button"
