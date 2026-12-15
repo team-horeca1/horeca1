@@ -134,7 +134,7 @@ export function MandatoryDetailsGate() {
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/45 p-4"
+      className="fixed inset-0 z-[13000] flex items-center justify-center bg-black/45 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mandatory-gate-title"
