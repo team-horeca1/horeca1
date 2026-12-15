@@ -78,10 +78,15 @@ export const ORDER_STATUS_TABS = [
   'dispatched',
   'delivered',
   'cancelled',
+  'abandoned',
 ] as const;
 
-export const VENDOR_ORDER_STATUS_TABS = [...ORDER_STATUS_TABS, 'abandoned'] as const;
-export type OrderStatusTab = (typeof VENDOR_ORDER_STATUS_TABS)[number];
+export type OrderStatusTab = (typeof ORDER_STATUS_TABS)[number];
+
+/** Abandoned carts are for Horeca1's own follow-up. Suppliers never see that list. */
+export const VENDOR_ORDER_STATUS_TABS: readonly OrderStatusTab[] = ORDER_STATUS_TABS.filter(
+  (tab) => tab !== 'abandoned',
+);
 
 export function orderStatusLabel(status: string): string {
   return ORDER_STATUS_LABELS[status] ?? status.replace(/_/g, ' ');
