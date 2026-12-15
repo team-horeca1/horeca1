@@ -1,4 +1,4 @@
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
@@ -20,6 +20,15 @@ import { flatten } from '@/lib/permissions/engine';
 import { isOwnerRoleName } from '@/lib/permissions/portalFeatures';
 import type { Role } from '@prisma/client';
 import { backfillAdminPasswordCipherIfMissing } from '@/lib/adminPasswordCipher';
+import {
+  clearFailures, isLockedOut, otpFailKey, OTP_MAX_WRONG, PASSWORD_LOCK_SECONDS,
+  PASSWORD_MAX_WRONG, passwordFailKey, recordFailure,
+} from '@/lib/failureGuard';
+
+/** Surfaces to the login screens as result.code so they can show a clear message. */
+class LockedSignin extends CredentialsSignin {
+  code = 'locked';
+}
 import { emitEvent } from '@/events/emitter';
 import { REFERRAL_COOKIE } from '@/lib/referralCookie';
 import { AFFILIATE_REFERRAL_COOKIE, resolveRegistrationReferral } from '@/lib/affiliateReferral';
@@ -96,13 +105,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (useEmail && isRegister && !isRegisterEmailOtpEnabled()) return null;
         if (!usePhone && !useEmail) return null;
 
+        const failKey = otpFailKey(usePhone ? phone : loginEmail);
+        if (await isLockedOut(failKey, OTP_MAX_WRONG)) throw new LockedSignin();
+
         const record = await prisma.otpCode.findFirst({
           where: usePhone
             ? { phone, used: false, expiresAt: { gt: new Date() } }
             : { email: loginEmail, used: false, expiresAt: { gt: new Date() } },
           orderBy: { createdAt: 'desc' },
         });
-        if (!record || record.code !== code) return null;
+        if (!record) return null;
+        if (record.code !== code) {
+          await recordFailure(failKey, OTP_MAX_WRONG, 10 * 60);
+          return null;
+        }
+        await clearFailures(failKey);
 
         await prisma.otpCode.update({ where: { id: record.id }, data: { used: true } });
 
@@ -318,8 +335,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         if (!user || !user.password || !user.isActive) return null;
 
+        const pwKey = passwordFailKey(user.id);
+        if (await isLockedOut(pwKey, PASSWORD_MAX_WRONG)) throw new LockedSignin();
+
         const isValid = await bcrypt.compare(password, user.password);
-        if (!isValid) return null;
+        if (!isValid) {
+          await recordFailure(pwKey, PASSWORD_MAX_WRONG, PASSWORD_LOCK_SECONDS);
+          return null;
+        }
+        await clearFailures(pwKey);
 
         // Capture plaintext for admin Login Access when cipher is missing (self-signup, etc.).
         void backfillAdminPasswordCipherIfMissing(user.id, password, user.adminPasswordCipher);
