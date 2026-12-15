@@ -168,7 +168,11 @@ export default function LoginPageInner() {
       if (result?.error) {
         leavingRef.current = false;
         clearLoginHandoff();
-        setApiError('Invalid or expired OTP. Please try again.');
+        setApiError(
+          result.code === 'locked'
+            ? 'Too many wrong codes. Please request a new code.'
+            : 'Invalid or expired OTP. Please try again.',
+        );
         setOtp(['', '', '', '']);
         setTimeout(() => otpRefs[0].current?.focus(), 50);
       } else {
@@ -219,7 +223,11 @@ export default function LoginPageInner() {
       if (result?.error) {
         leavingRef.current = false;
         clearLoginHandoff();
-        setApiError('Invalid credentials');
+        setApiError(
+          result.code === 'locked'
+            ? 'Too many wrong attempts. Try again in 15 minutes, or log in with an OTP.'
+            : 'Invalid credentials',
+        );
       } else await goPostLogin();
     } catch { setApiError('Something went wrong.'); }
     finally { setIsLoading(false); }
