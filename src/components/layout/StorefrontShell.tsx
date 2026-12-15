@@ -10,6 +10,7 @@ import { AdminImpersonationBanner } from '@/components/features/admin/AdminCusto
 import { BrowseOnlyBanner } from '@/components/layout/BrowseOnlyBanner';
 import { ShareProvider } from '@/components/features/share/ShareProvider';
 import { AnnaCartBridge } from '@/components/features/AnnaCartBridge';
+import { AuthModalProvider } from '@/context/AuthModalContext';
 import type { InitialNav } from '@/lib/navChrome';
 
 const MandatoryDetailsGate = dynamic(
@@ -33,6 +34,7 @@ export function StorefrontShell({
   initialNav: InitialNav;
 }) {
   return (
+      <AuthModalProvider>
       <AddressProvider>
         <CartProvider>
           <ShareProvider>
@@ -50,5 +52,6 @@ export function StorefrontShell({
           </ShareProvider>
         </CartProvider>
       </AddressProvider>
+      </AuthModalProvider>
   );
 }
