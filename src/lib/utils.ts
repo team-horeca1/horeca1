@@ -93,5 +93,11 @@ export const isServer = typeof window === 'undefined';
 
 /** Extract the real client IP from a Next.js request, handling proxies. */
 export function getClientIp(req: { headers: { get(name: string): string | null } }): string {
-    return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+    // nginx sets X-Real-IP to the address it actually saw, and appends that same
+    // address to the END of X-Forwarded-For. The FIRST X-Forwarded-For entry is
+    // whatever the visitor typed, so it must never be trusted.
+    const real = req.headers.get('x-real-ip')?.trim();
+    if (real) return real;
+    const parts = req.headers.get('x-forwarded-for')?.split(',').map(p => p.trim()).filter(Boolean);
+    return parts?.[parts.length - 1] ?? 'unknown';
 }

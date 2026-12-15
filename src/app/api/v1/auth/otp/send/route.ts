@@ -7,6 +7,9 @@ import { isRegisterEmailOtpEnabled } from '@/lib/config/registerEmailOtp';
 import { lookupEmailForRegistration, type EmailCheckIntent } from '@/lib/auth/checkEmailLookup';
 import { findUserByPhoneLookup } from '@/lib/auth/checkPhoneLookup';
 import { normalizePhone } from '@/lib/phone';
+import { randomInt } from 'node:crypto';
+import { OTP_TTL_MINUTES, OTP_TTL_MS } from '@/lib/config/otp';
+import { clearFailures, otpFailKey } from '@/lib/failureGuard';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -27,15 +30,15 @@ function emailExistsMessage(intent: EmailCheckIntent): string {
 }
 
 function generateOTP(): string {
-  return Math.floor(1000 + Math.random() * 9000).toString();
+  return randomInt(1000, 10000).toString();
 }
 
 async function dispatchEmailOTP(email: string, otp: string): Promise<void> {
   await sendEmail({
     to: email,
     subject: 'Your Horeca1 login code',
-    text: `Your verification code is ${otp}. It expires in 10 minutes.\n\nIf you didn't request this, you can ignore this email.`,
-    html: `<p>Your verification code is <strong style="font-size:18px;letter-spacing:2px">${otp}</strong>.</p><p>It expires in 10 minutes. If you didn't request this, you can ignore this email.</p>`,
+    text: `Your verification code is ${otp}. It expires in ${OTP_TTL_MINUTES} minutes.\n\nIf you didn't request this, you can ignore this email.`,
+    html: `<p>Your verification code is <strong style="font-size:18px;letter-spacing:2px">${otp}</strong>.</p><p>It expires in ${OTP_TTL_MINUTES} minutes. If you didn't request this, you can ignore this email.</p>`,
   });
 }
 
@@ -143,7 +146,7 @@ async function postHandler(req: NextRequest) {
             phone: usePhone ? phone : null,
             email: useEmail ? email : null,
             code: otp,
-            expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+            expiresAt: new Date(Date.now() + OTP_TTL_MS),
           },
         });
       }, { isolationLevel: 'Serializable' });
@@ -157,9 +160,12 @@ async function postHandler(req: NextRequest) {
       throw err;
     }
 
+    // A fresh code starts with a clean wrong-guess counter.
+    await clearFailures(otpFailKey(usePhone ? phone : email));
+
     if (dualRegister) {
       const results = await Promise.allSettled([
-        sendPhoneOtp(phone, otp),
+        sendPhoneOtp(phone, otp, OTP_TTL_MINUTES),
         dispatchEmailOTP(email, otp),
       ]);
       if (results[0].status === 'rejected') {
@@ -173,7 +179,7 @@ async function postHandler(req: NextRequest) {
         console.error('[otp/send] email OTP failed (phone delivered)', results[1].reason);
       }
     } else if (usePhone) {
-      await sendPhoneOtp(phone, otp);
+      await sendPhoneOtp(phone, otp, OTP_TTL_MINUTES);
     } else {
       await dispatchEmailOTP(email, otp);
     }

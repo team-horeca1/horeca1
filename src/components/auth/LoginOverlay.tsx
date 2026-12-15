@@ -160,7 +160,11 @@ export function LoginOverlay({ isOpen, onClose, onLoginSuccess }: LoginOverlayPr
         redirect: false,
       });
       if (result?.error) {
-        showError('Invalid or expired OTP. Please try again.');
+        showError(
+          result.code === 'locked'
+            ? 'Too many wrong codes. Please request a new code.'
+            : 'Invalid or expired OTP. Please try again.',
+        );
         setOtp(['', '', '', '']);
         setTimeout(() => otpRefs[0].current?.focus(), 50);
       } else {
