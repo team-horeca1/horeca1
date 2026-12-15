@@ -56,10 +56,9 @@ function unconfirmedLabel(order: AdminOrder): string {
   return isAbandonedCart(order) ? 'Abandoned' : 'Awaiting payment';
 }
 
-export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnly?: boolean }) {
+export default function AdminOrderList() {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTab, setSelectedTab] = useState('all');
-  const activeTab = abandonedOnly ? 'abandoned' : selectedTab;
+  const [activeTab, setActiveTab] = useState('all');
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -113,7 +112,6 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
 
     const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
     if (activeTab !== 'all') params.set('status', activeTab);
-    if (!abandonedOnly) params.set('excludeAbandoned', 'true');
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
     if (pageCursor) params.set('cursor', pageCursor);
     if (dateFrom) params.set('dateFrom', dateFrom);
@@ -140,7 +138,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [abandonedOnly, activeTab, searchQuery, dateFrom, dateTo, paymentStatusFilter, paymentMethodFilter, vendorIdFilter]);
+  }, [activeTab, searchQuery, dateFrom, dateTo, paymentStatusFilter, paymentMethodFilter, vendorIdFilter]);
 
   useEffect(() => {
     setCursorStack([]);
@@ -207,10 +205,10 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-divider pb-4">
         <div>
           <h1 className="text-[clamp(1.25rem,4vw,1.875rem)] font-semibold text-[#111827] text-balance mb-1">
-            {abandonedOnly ? 'Abandoned orders' : 'Orders Registry'}
+            Orders Registry
           </h1>
           <p className="text-[#667085] text-[13px] lg:text-[14px] font-medium text-pretty">
-            {abandonedOnly ? 'Orders where the customer left before completing payment.' : 'Monitor purchase requests, shipment status, and order details'}
+            Monitor purchase requests, shipment status, and order details
           </p>
         </div>
 
@@ -226,7 +224,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
         </div>
       </div>
 
-      {!abandonedOnly && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5">
         <div className="bg-white rounded-[16px] border border-[#EEEEEE] p-5 shadow-sm hover:shadow-md transition-all flex items-center gap-4">
           <div className="w-12 h-12 rounded-[12px] bg-[#F8E8EC] flex items-center justify-center text-[#6B1D2E]">
             <ShoppingBag size={22} />
@@ -282,11 +280,11 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
             </span>
           </div>
         </div>
-      </div>}
+      </div>
 
       <OrderListFilters
         activeTab={activeTab}
-        onTabChange={abandonedOnly ? undefined : setSelectedTab}
+        onTabChange={setActiveTab}
         dateFrom={dateFrom}
         dateTo={dateTo}
         onDateFromChange={setDateFrom}
@@ -307,7 +305,7 @@ export default function AdminOrderList({ abandonedOnly = false }: { abandonedOnl
         <div className="px-6 py-5 border-b border-[#EEEEEE] flex items-center justify-between">
           <h3 className="text-[16px] font-extrabold text-[#111827] flex items-center gap-2">
             <ShoppingBasket size={18} className="text-primary" />
-            {abandonedOnly ? 'Abandoned orders' : 'All Orders'}
+            {activeTab === 'abandoned' ? 'Abandoned orders' : 'All Orders'}
           </h3>
         </div>
 
