@@ -29,10 +29,14 @@ function digitsOnly(v: string): string {
   return v.replace(/\D/g, '');
 }
 
-/** A real name has a letter in it and is not just the mobile number. */
+/** Fillers the system writes when a sign-up carried no name. */
+const PLACEHOLDER_NAMES = new Set(['my business', 'business', 'customer', 'user', 'new user', 'na', 'n/a']);
+
+/** A real name has a letter in it, is not just the mobile number and is not a system filler. */
 export function isRealName(name: string | null | undefined, phone?: string | null): boolean {
   const n = cleanName(name);
   if (n.length < 2) return false;
+  if (PLACEHOLDER_NAMES.has(n.toLowerCase())) return false;
   if (!/\p{L}/u.test(n)) return false;
   const d = digitsOnly(n);
   const p = digitsOnly(phone ?? '').slice(-10);
@@ -57,9 +61,10 @@ export function evaluateMandatoryDetails(input: {
   return {
     complete: missing.length === 0,
     missing,
-    fullName: cleanName(input.fullName),
-    businessName: cleanName(input.businessName),
-    pincode: (input.pincode ?? '').trim(),
+    // Only real values are handed back, so the pop-up never pre-fills the mobile number or a filler.
+    fullName: isRealName(input.fullName, input.phone) ? cleanName(input.fullName) : '',
+    businessName: isRealName(input.businessName, input.phone) ? cleanName(input.businessName) : '',
+    pincode: isValidPincode(input.pincode) ? (input.pincode ?? '').trim() : '',
   };
 }
 

@@ -20,6 +20,20 @@ describe('isRealName', () => {
   });
 });
 
+describe('placeholders and pre-fill', () => {
+  it('treats system fillers as missing', () => {
+    expect(isRealName('My Business', '8779088910')).toBe(false);
+    expect(isRealName('  my   business ', null)).toBe(false);
+  });
+  it('hands back empty strings for fillers and the mobile number', () => {
+    const r = evaluateMandatoryDetails({ fullName: '8779088910', businessName: 'My Business', pincode: '', phone: '8779088910' });
+    expect(r.fullName).toBe('');
+    expect(r.businessName).toBe('');
+    expect(r.pincode).toBe('');
+    expect(r.missing).toEqual(['fullName', 'businessName', 'pincode']);
+  });
+});
+
 describe('isValidPincode', () => {
   it('needs exactly 6 digits', () => {
     expect(isValidPincode('400705')).toBe(true);
