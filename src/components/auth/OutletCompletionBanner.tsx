@@ -3,9 +3,10 @@
 /**
  * OutletCompletionBanner
  *
- * Warm orange banner nudging logged-in customers whose active outlet still
- * has `requiresAddressUpdate: true` to add a delivery address. Without a
- * proper outlet address, vendor serviceability and checkout can't work.
+ * Soft banner nudging logged-in customers whose active outlet still has
+ * `requiresAddressUpdate: true` to complete their profile (address and the
+ * rest). Dismissible; once dismissed it stays gone for that user. Checkout
+ * still asks for a delivery address when one is missing.
  *
  * Renders nothing when:
  *   - the user is not authenticated
@@ -16,11 +17,14 @@
  * above <VendorApplicationBanner />.
  */
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowRight } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useBusinessAccountSwitcher } from '@/hooks/useBusinessAccountSwitcher';
 import { usePathname } from 'next/navigation';
+
+const dismissKey = (userId: string) => `h1_profile_banner_dismissed:${userId}`;
 
 export function OutletCompletionBanner() {
   const { data: session, status } = useSession();
@@ -28,8 +32,18 @@ export function OutletCompletionBanner() {
   // B-2: hooks must run unconditionally on every render — call usePathname()
   // before any early return, not after.
   const pathname = usePathname();
+  const userId = session?.user?.id ?? '';
+  const [dismissed, setDismissed] = useState(true);
+
+  useEffect(() => {
+    if (!userId) return;
+    let gone = false;
+    try { gone = localStorage.getItem(dismissKey(userId)) === '1'; } catch { /* private mode */ }
+    Promise.resolve().then(() => setDismissed(gone));
+  }, [userId]);
 
   if (status !== 'authenticated') return null;
+  if (dismissed) return null;
   // Admin staff are intentionally outside the customer BusinessAccount system
   // (see multi-account-rbac-implementation-plan.md §2). Their account is an
   // auto-provisioned artifact whose primary outlet has no real address, which
@@ -54,27 +68,29 @@ export function OutletCompletionBanner() {
     ? '/profile?open=outlets'
     : '/profile';
 
-  return (
-    <div className="w-full bg-gradient-to-r from-orange-500 via-orange-500 to-amber-500 text-white relative z-40">
-      <div className="max-w-[var(--container-max)] mx-auto px-[var(--container-padding)] flex items-center justify-between gap-3 py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="shrink-0 w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
-            <AlertCircle size={14} className="text-white" />
-          </div>
-          <p className="text-[clamp(12px,2vw,14px)] font-medium truncate">
-            <span className="font-bold">{currentOutlet.name}</span>
-            <span className="hidden sm:inline"> — Add a delivery address to start ordering.</span>
-            <span className="sm:hidden"> — Add a delivery address</span>
-          </p>
-        </div>
+  const dismiss = () => {
+    try { localStorage.setItem(dismissKey(userId), '1'); } catch { /* private mode */ }
+    setDismissed(true);
+  };
 
+  return (
+    <div className="w-full bg-primary-light text-primary-pressed relative z-40">
+      <div className="max-w-[var(--container-max)] mx-auto px-[var(--container-padding)] flex items-center justify-between gap-3 py-2.5">
         <Link
           href={editHref}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-bold bg-white text-orange-700 hover:bg-orange-50 transition-colors"
+          className="inline-flex items-center gap-1.5 text-[clamp(12px,2vw,14px)] font-semibold underline underline-offset-2 min-w-0"
         >
-          Add Address
-          <ArrowRight size={14} />
+          Complete your profile
+          <ArrowRight size={14} aria-hidden />
         </Link>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss"
+          className="shrink-0 p-1.5 rounded-full hover:bg-white/60 transition-colors"
+        >
+          <X size={16} />
+        </button>
       </div>
     </div>
   );
