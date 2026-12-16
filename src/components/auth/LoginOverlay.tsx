@@ -263,7 +263,7 @@ export function LoginOverlay({ isOpen, onClose, onLoginSuccess }: LoginOverlayPr
                     value={digit} onChange={e => handleOtpChange(i, e.target.value)}
                     onKeyDown={e => handleOtpKeyDown(i, e)} disabled={isLoading}
                     className={cn('w-14 h-14 text-center text-[22px] font-[800] border-2 rounded-2xl outline-none transition-all',
-                      digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-200 bg-[#F7F8FA]',
+                      digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-400 bg-white',
                       'focus:border-primary',
                       isLoading && 'opacity-60')}
                   />
