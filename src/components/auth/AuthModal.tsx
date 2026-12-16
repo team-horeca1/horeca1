@@ -13,15 +13,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Loader2, X, ArrowLeft, ShoppingBag, Store, Sparkles } from 'lucide-react';
-import { signIn } from 'next-auth/react';
+import { Loader2, X, ArrowLeft } from 'lucide-react';
+import { getSession, signIn } from 'next-auth/react';
 import { cn } from '@/lib/utils';
 import { FORM, FormLabel, inputClass } from '@/components/ui/form';
 import { markLoginHandoff, clearLoginHandoff, prepareFreshLoginNavigation } from '@/lib/postLoginPicker';
 import type { AuthModalRequest } from '@/lib/authModalLinks';
 
 type Intent = 'login' | 'register';
-type Stage = 'pick' | 'mobile' | 'otp' | 'exists' | 'noaccount';
+type Stage = 'mobile' | 'otp' | 'exists' | 'noaccount';
 
 const RESEND_COOLDOWN = 60;
 
@@ -39,6 +39,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
   const [error, setError] = useState('');
   const [resend, setResend] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // A code works once. Typing the 4th digit, pasting and the button can all call verify, so only one call may run.
+  const verifying = useRef(false);
   const otpRefs = [
     useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null),
@@ -47,7 +49,7 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
   useEffect(() => {
     if (!request) return;
     setIntent(request.mode);
-    setStage(request.mode === 'register' && request.role !== 'customer' ? 'pick' : 'mobile');
+    setStage('mobile');
     setPhone(request.phone ?? '');
     setOtp(['', '', '', '']);
     setError('');
@@ -115,7 +117,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
   };
 
   const verify = async (code: string) => {
-    if (code.length !== 4 || loading) return;
+    if (code.length !== 4 || verifying.current) return;
+    verifying.current = true;
     setLoading(true);
     setError('');
     markLoginHandoff();
@@ -130,7 +133,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
         isRegister: intent === 'register' ? 'true' : 'false',
         redirect: false,
       });
-      if (result?.error) {
+      const alreadyIn = result?.error ? !!(await getSession())?.user : false;
+      if (result?.error && !alreadyIn) {
         clearLoginHandoff();
         setError(result.code === 'locked'
           ? 'Too many wrong codes. Request a new code.'
@@ -144,6 +148,7 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
       clearLoginHandoff();
       setError('Something went wrong. Try again.');
     } finally {
+      verifying.current = false;
       setLoading(false);
     }
   };
@@ -176,17 +181,11 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
     router.push(qs.size ? `${path}?${qs.toString()}` : path);
   };
 
-  const roles = [
-    { id: 'customer', title: 'Restaurant or Retail', Icon: ShoppingBag, onPick: () => { setStage('mobile'); setError(''); } },
-    { id: 'vendor', title: 'Supplier', Icon: Store, onPick: () => goPage('/vendor/register') },
-    { id: 'brand', title: 'Brand', Icon: Sparkles, onPick: () => goPage('/brand/register') },
-  ];
-
   const title =
     stage === 'otp' ? 'Enter verification code'
       : stage === 'exists' ? 'You already have an account'
         : stage === 'noaccount' ? 'No account found'
-          : stage === 'pick' || intent === 'register' ? 'Create your account'
+          : intent === 'register' ? 'Create your account'
             : 'Log in';
 
   return (
@@ -213,21 +212,6 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
 
         {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
 
-        {stage === 'pick' && (
-          <>
-            <p className="mb-4 mt-1 text-[13px] text-gray-500">Who are you joining as?</p>
-            <div className="space-y-2.5">
-              {roles.map(({ id, title: t, Icon, onPick }) => (
-                <button key={id} type="button" onClick={onPick}
-                  className="flex w-full items-center gap-3 rounded-xl border border-gray-200 px-4 py-3.5 text-left transition-colors hover:border-primary hover:bg-primary-light/40">
-                  <Icon size={20} className="text-primary" />
-                  <span className="text-[15px] font-bold text-gray-800">{t}</span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
         {stage === 'mobile' && (
           <form onSubmit={(e) => { e.preventDefault(); void submitMobile(); }} noValidate>
             <p className="mb-4 mt-1 text-[13px] text-gray-500">Enter your mobile number. We&apos;ll send an OTP.</p>
@@ -243,6 +227,21 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
               {loading && <Loader2 size={18} className="animate-spin" />}
               Send OTP
             </button>
+            {intent === 'register' && (
+              <div className="mt-5 border-t border-gray-100 pt-4">
+                <p className="mb-2 text-center text-[13px] font-bold text-gray-700">Supplier or Brand? Join here!</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => goPage('/vendor/register')}
+                    className="flex-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] font-[800] text-amber-800 transition-colors hover:bg-amber-100">
+                    Supplier
+                  </button>
+                  <button type="button" onClick={() => goPage('/brand/register')}
+                    className="flex-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-[13px] font-[800] text-violet-800 transition-colors hover:bg-violet-100">
+                    Brand
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
         )}
 
@@ -311,14 +310,14 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
           </>
         )}
 
-        {(stage === 'pick' || stage === 'mobile') && (
+        {stage === 'mobile' && (
           <p className="mt-5 text-center text-[13px] text-gray-500">
             {intent === 'login' ? 'New to Horeca1? ' : 'Already have an account? '}
             <button type="button" className="font-[800] text-primary hover:underline"
               onClick={() => {
                 const next: Intent = intent === 'login' ? 'register' : 'login';
                 setIntent(next);
-                setStage(next === 'register' ? 'pick' : 'mobile');
+                setStage('mobile');
                 setError('');
               }}>
               {intent === 'login' ? 'Create an account' : 'Log in'}
