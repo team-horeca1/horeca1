@@ -143,7 +143,14 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
         setTimeout(() => otpRefs[0].current?.focus(), 50);
         return;
       }
-      await prepareFreshLoginNavigation(redirect, { picker: intent === 'login' });
+      if (intent === 'register') {
+        // New account: stay on this page. Close the pop-up so the details pop-up is the only one left.
+        onClose();
+        router.refresh();
+        if (redirect) router.push(redirect);
+      } else {
+        await prepareFreshLoginNavigation(redirect, { picker: true });
+      }
     } catch {
       clearLoginHandoff();
       setError('Something went wrong. Try again.');
