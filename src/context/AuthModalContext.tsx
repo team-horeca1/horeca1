@@ -40,8 +40,8 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
       if (!href) return;
       const req = parseAuthHref(href, window.location.origin);
       if (!req) return;
+      // Cancel the page jump only. The link's own onClick (closing a menu or sheet) must still run.
       e.preventDefault();
-      e.stopPropagation();
       setRequest(req);
     };
     document.addEventListener('click', onClick, true);
