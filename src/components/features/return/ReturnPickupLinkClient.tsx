@@ -438,7 +438,7 @@ export default function ReturnPickupLinkClient({ token }: { token: string }) {
                     value={digit}
                     onChange={(e) => handleOtpInput(i, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(i, e.key)}
-                    className="h-12 w-11 rounded-[10px] border border-[#EEEEEE] text-center text-[18px] font-black outline-none focus:border-[#B45309]/50"
+                    className="h-12 w-11 rounded-[10px] border border-gray-400 text-center text-[18px] font-black outline-none focus:border-[#B45309]/50"
                   />
                 ))}
               </div>

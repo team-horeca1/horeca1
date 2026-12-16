@@ -451,7 +451,7 @@ export function EditProfileOverlay({ isOpen, onClose, userData, onSave }: EditPr
                                             disabled={otpLoading}
                                             className={cn(
                                                 'w-12 h-12 md:w-14 md:h-14 text-center text-[18px] md:text-[22px] font-[800] border-2 rounded-xl md:rounded-2xl outline-none transition-all',
-                                                digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-200 bg-[#F7F8FA]',
+                                                digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-400 bg-white',
                                                 'focus:border-primary',
                                                 otpLoading && 'opacity-60',
                                             )}

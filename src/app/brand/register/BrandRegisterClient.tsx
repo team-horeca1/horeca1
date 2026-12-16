@@ -570,7 +570,7 @@ export default function BrandRegisterClient() {
                         maxLength={4}
                         value={d}
                         onChange={e => handleOtpInput(i, e.target.value)}
-                        className="w-14 h-14 text-center text-[20px] font-bold border border-[#EEEEEE] rounded-xl outline-none focus:border-primary/40"
+                        className="w-14 h-14 text-center text-[20px] font-bold border border-gray-400 rounded-xl outline-none focus:border-primary/40"
                       />
                     ))}
                   </div>

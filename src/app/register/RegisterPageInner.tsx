@@ -245,7 +245,7 @@ export default function RegisterPageInner() {
                 disabled={isLoading}
                 className={cn(
                   'w-[58px] h-[58px] text-center text-[22px] font-[800] border-2 rounded-2xl outline-none transition-all',
-                  digit ? 'border-primary bg-primary-light/40 text-primary ring-2 ring-primary/10' : 'border-gray-200 bg-[#FAFAFA] focus:bg-white',
+                  digit ? 'border-primary bg-primary-light/40 text-primary ring-2 ring-primary/10' : 'border-gray-400 bg-white',
                   'focus:border-primary focus:ring-4 focus:ring-primary/10',
                   isLoading && 'opacity-60 cursor-not-allowed',
                 )}
