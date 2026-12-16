@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2, X, ArrowLeft, ShoppingBag, Store, Sparkles } from 'lucide-react';
-import { signIn } from 'next-auth/react';
+import { getSession, signIn } from 'next-auth/react';
 import { cn } from '@/lib/utils';
 import { FORM, FormLabel, inputClass } from '@/components/ui/form';
 import { markLoginHandoff, clearLoginHandoff, prepareFreshLoginNavigation } from '@/lib/postLoginPicker';
@@ -39,6 +39,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
   const [error, setError] = useState('');
   const [resend, setResend] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // A code works once. Typing the 4th digit, pasting and the button can all call verify, so only one call may run.
+  const verifying = useRef(false);
   const otpRefs = [
     useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null),
@@ -115,7 +117,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
   };
 
   const verify = async (code: string) => {
-    if (code.length !== 4 || loading) return;
+    if (code.length !== 4 || verifying.current) return;
+    verifying.current = true;
     setLoading(true);
     setError('');
     markLoginHandoff();
@@ -130,7 +133,8 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
         isRegister: intent === 'register' ? 'true' : 'false',
         redirect: false,
       });
-      if (result?.error) {
+      const alreadyIn = result?.error ? !!(await getSession())?.user : false;
+      if (result?.error && !alreadyIn) {
         clearLoginHandoff();
         setError(result.code === 'locked'
           ? 'Too many wrong codes. Request a new code.'
@@ -144,6 +148,7 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
       clearLoginHandoff();
       setError('Something went wrong. Try again.');
     } finally {
+      verifying.current = false;
       setLoading(false);
     }
   };
