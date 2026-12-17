@@ -152,6 +152,9 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
         // Return to the page the visitor was on, unless a link named a destination.
         const here = `${window.location.pathname}${window.location.search}`;
         await prepareFreshLoginNavigation(redirect ?? here, { picker: true });
+        // Multi-business logins stay on this page for the account picker, so the
+        // pop-up must close itself. A hard navigation simply discards it.
+        onClose();
       }
     } catch {
       clearLoginHandoff();
