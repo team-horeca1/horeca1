@@ -265,7 +265,7 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
                   disabled={loading}
                   className={cn(
                     'h-[56px] w-[56px] rounded-2xl border-2 text-center text-[22px] font-[800] outline-none transition-all',
-                    digit ? 'border-primary bg-primary-light/40 text-primary' : 'border-gray-400 bg-white',
+                    digit ? 'border-primary bg-primary-light/40 text-primary' : 'border-[#7A8450] bg-white',
                     'focus:border-primary focus:ring-4 focus:ring-primary/10',
                     loading && 'opacity-60',
                   )}
