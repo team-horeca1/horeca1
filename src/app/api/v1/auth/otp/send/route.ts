@@ -10,6 +10,7 @@ import { normalizePhone } from '@/lib/phone';
 import { randomInt } from 'node:crypto';
 import { OTP_TTL_MINUTES, OTP_TTL_MS } from '@/lib/config/otp';
 import { clearFailures, otpFailKey } from '@/lib/failureGuard';
+import { testOtpFor } from '@/lib/config/testOtp';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -126,7 +127,9 @@ async function postHandler(req: NextRequest) {
     // pass, and end up creating 4+ OTPs in a 10-minute window. Serializable
     // forces Postgres to fail one of the conflicting transactions instead.
     const since = new Date(Date.now() - 10 * 60 * 1000);
-    const otp = generateOTP();
+    // Demo-only: the Tech Auditor's test number gets a fixed code and no SMS. Off everywhere else.
+    const testCode = usePhone && !useEmail ? testOtpFor(phone) : null;
+    const otp = testCode ?? generateOTP();
     try {
       await prisma.$transaction(async (tx) => {
         const recentCount = await tx.otpCode.count({
@@ -179,7 +182,7 @@ async function postHandler(req: NextRequest) {
         console.error('[otp/send] email OTP failed (phone delivered)', results[1].reason);
       }
     } else if (usePhone) {
-      await sendPhoneOtp(phone, otp, OTP_TTL_MINUTES);
+      if (!testCode) await sendPhoneOtp(phone, otp, OTP_TTL_MINUTES);
     } else {
       await dispatchEmailOTP(email, otp);
     }
