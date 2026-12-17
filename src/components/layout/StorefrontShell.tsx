@@ -11,10 +11,11 @@ import { AdminImpersonationBanner } from '@/components/features/admin/AdminCusto
 import { BrowseOnlyBanner } from '@/components/layout/BrowseOnlyBanner';
 import { ShareProvider } from '@/components/features/share/ShareProvider';
 import { AnnaCartBridge } from '@/components/features/AnnaCartBridge';
+import { AuthModalProvider } from '@/context/AuthModalContext';
 import type { InitialNav } from '@/lib/navChrome';
 
-const MandatoryAddressGate = dynamic(
-  () => import('@/components/auth/MandatoryAddressGate').then((m) => m.MandatoryAddressGate),
+const MandatoryDetailsGate = dynamic(
+  () => import('@/components/auth/MandatoryDetailsGate').then((m) => m.MandatoryDetailsGate),
   { ssr: false },
 );
 const OutletCompletionBanner = dynamic(
@@ -35,6 +36,7 @@ export function StorefrontShell({
 }) {
   return (
     <GoogleMapsProvider>
+      <AuthModalProvider>
       <AddressProvider>
         <CartProvider>
           <ShareProvider>
@@ -47,11 +49,12 @@ export function StorefrontShell({
             <BrowseOnlyBanner />
             <main className="w-full min-h-screen pb-20 lg:pb-0">{children}</main>
             <Footer />
-            <MandatoryAddressGate />
+            <MandatoryDetailsGate />
             <AnnaCartBridge />
           </ShareProvider>
         </CartProvider>
       </AddressProvider>
+      </AuthModalProvider>
     </GoogleMapsProvider>
   );
 }

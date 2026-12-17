@@ -15,14 +15,16 @@ export async function GET() {
     await prisma.$queryRawUnsafe('SELECT 1');
     results.db = 'ok';
   } catch (err) {
-    results.db = err instanceof Error ? err.message : 'unknown error';
+    console.error('[health] db', err);
+    results.db = 'error';
   }
 
   try {
     const pong = await redis.ping();
-    results.redis = pong === 'PONG' ? 'ok' : `unexpected: ${pong}`;
+    results.redis = pong === 'PONG' ? 'ok' : 'error';
   } catch (err) {
-    results.redis = err instanceof Error ? err.message : 'unknown error';
+    console.error('[health] redis', err);
+    results.redis = 'error';
   }
 
   const healthy = results.db === 'ok' && results.redis === 'ok';

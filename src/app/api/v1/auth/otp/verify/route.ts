@@ -10,6 +10,7 @@ import { withRateLimit } from '@/middleware/withRateLimit';
 import { isRegisterEmailOtpEnabled } from '@/lib/config/registerEmailOtp';
 import { normalizePhone } from '@/lib/phone';
 import { issueVerificationToken } from '@/lib/otpVerification';
+import { clearFailures, isLockedOut, otpFailKey, OTP_MAX_WRONG, recordFailure } from '@/lib/failureGuard';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -49,20 +50,30 @@ async function postHandler(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Enter the 4-digit code' }, { status: 400 });
     }
 
+    const failKey = otpFailKey(usePhone ? phone! : email);
+    if (await isLockedOut(failKey, OTP_MAX_WRONG)) {
+      return NextResponse.json(
+        { success: false, error: 'Too many wrong codes. Please request a new code.' },
+        { status: 429 },
+      );
+    }
+
     const otp = await prisma.otpCode.findFirst({
       where: usePhone
-        ? { phone, code, used: false, expiresAt: { gt: new Date() } }
-        : { email, code, used: false, expiresAt: { gt: new Date() } },
+        ? { phone, used: false, expiresAt: { gt: new Date() } }
+        : { email, used: false, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, phone: true, email: true },
+      select: { id: true, phone: true, email: true, code: true },
     });
 
-    if (!otp) {
+    if (!otp || otp.code !== code) {
+      if (otp) await recordFailure(failKey, OTP_MAX_WRONG, 10 * 60);
       return NextResponse.json(
         { success: false, error: 'Invalid or expired OTP' },
         { status: 400 },
       );
     }
+    await clearFailures(failKey);
 
     await prisma.otpCode.update({ where: { id: otp.id }, data: { used: true } });
 

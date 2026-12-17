@@ -25,6 +25,7 @@ import { MobileSearchOverlay } from './MobileSearchOverlay';
 import { LocationSelectionOverlay } from './LocationSelectionOverlay';
 import { useStableSession } from '@/hooks/useStableSession';
 import { useCart } from '@/context/CartContext';
+import { useAuthModal } from '@/context/AuthModalContext';
 import { useAddress } from '@/context/AddressContext';
 import { InitialPincodeOverlay } from './InitialPincodeOverlay';
 import { NotificationBell } from '../features/NotificationBell';
@@ -150,6 +151,7 @@ const NavbarSearchBar = React.memo(function NavbarSearchBar({
 
 export function Navbar({ initialNav }: { initialNav?: InitialNav }) {
     const router = useRouter();
+    const { open: openAuth } = useAuthModal();
     const pathname = usePathname();
     const [isCategoriesSidebarOpen, setIsCategoriesSidebarOpen] = React.useState(false);
     const [isCategoriesExpanded, setIsCategoriesExpanded] = React.useState(false);
@@ -491,7 +493,7 @@ export function Navbar({ initialNav }: { initialNav?: InitialNav }) {
                                 <button
                                     onClick={() => {
                                         if (isLoggedIn) router.push('/profile');
-                                        else router.push('/login');
+                                        else openAuth();
                                     }}
                                     className="p-2.5 hover:bg-gray-50 rounded-full transition-all group cursor-pointer"
                                 >

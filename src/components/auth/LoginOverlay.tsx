@@ -160,7 +160,11 @@ export function LoginOverlay({ isOpen, onClose, onLoginSuccess }: LoginOverlayPr
         redirect: false,
       });
       if (result?.error) {
-        showError('Invalid or expired OTP. Please try again.');
+        showError(
+          result.code === 'locked'
+            ? 'Too many wrong codes. Please request a new code.'
+            : 'Invalid or expired OTP. Please try again.',
+        );
         setOtp(['', '', '', '']);
         setTimeout(() => otpRefs[0].current?.focus(), 50);
       } else {
@@ -259,7 +263,7 @@ export function LoginOverlay({ isOpen, onClose, onLoginSuccess }: LoginOverlayPr
                     value={digit} onChange={e => handleOtpChange(i, e.target.value)}
                     onKeyDown={e => handleOtpKeyDown(i, e)} disabled={isLoading}
                     className={cn('w-14 h-14 text-center text-[22px] font-[800] border-2 rounded-2xl outline-none transition-all',
-                      digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-200 bg-[#F7F8FA]',
+                      digit ? 'border-primary bg-primary-light text-primary' : 'border-[#7A8450] bg-white',
                       'focus:border-primary',
                       isLoading && 'opacity-60')}
                   />
