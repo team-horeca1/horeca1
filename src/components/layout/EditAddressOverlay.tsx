@@ -53,10 +53,7 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
         setLatitude(place.latitude);
         setLongitude(place.longitude);
         setPlaceId(place.placeId);
-        // Overwrite business name when Places returns one; keep existing if street-only pick.
-        if (place.businessName) {
-            setBusinessName(place.businessName);
-        }
+        // Google fills address, pincode and map pin only. It never writes a name.
     };
 
     const canSave = fullAddress.trim().length > 0

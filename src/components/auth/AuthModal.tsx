@@ -149,7 +149,9 @@ export function AuthModal({ request, onClose }: { request: AuthModalRequest | nu
         router.refresh();
         if (redirect) router.push(redirect);
       } else {
-        await prepareFreshLoginNavigation(redirect, { picker: true });
+        // Return to the page the visitor was on, unless a link named a destination.
+        const here = `${window.location.pathname}${window.location.search}`;
+        await prepareFreshLoginNavigation(redirect ?? here, { picker: true });
       }
     } catch {
       clearLoginHandoff();
