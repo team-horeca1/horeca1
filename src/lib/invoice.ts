@@ -3,6 +3,7 @@
 // Shipped From / Bill To / Ship To boxes, category-grouped items table with HSN,
 // CGST+SGST split, taxable + tax breakdown row, amount-in-words, declaration block.
 
+import { roundInvoiceTotal } from '@/lib/invoiceRounding';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { CUSTOMER_CARE_WHATSAPP_URL } from '@/lib/customerCare';
@@ -123,6 +124,8 @@ export async function generateInvoicePdf(orderId: string): Promise<Buffer> {
   const totalTaxable = items.reduce((s, i) => s + i.taxableAmount, 0);
   const totalTax = items.reduce((s, i) => s + i.taxAmount, 0);
   const grandTotal = totalTaxable + totalTax;
+  // Only the invoice total is rounded. Line items and tax amounts stay exact.
+  const rounding = roundInvoiceTotal(grandTotal);
 
   // Seller: registered office first, then warehouse/pickup.
   const vendorRegisteredParts = composeParts(
@@ -577,6 +580,24 @@ export async function generateInvoicePdf(orderId: string): Promise<Buffer> {
       width: COL.total.w - 2, align: 'right', height: totalRowH - 6, lineBreak: false,
     });
     y += totalRowH;
+
+    // Round off and final invoice amount (same as the Zoho sales invoice).
+    const roundRowH = 16;
+    ensureSpace(roundRowH * 2);
+    const drawTotalLine = (label: string, value: string, bold: boolean) => {
+      doc.lineWidth(0.4).strokeColor('#000').rect(LEFT, y, PAGE_W, roundRowH).stroke();
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor('#000');
+      doc.text(label, COL.sl.x, y + 4, {
+        width: COL.total.x - COL.sl.x - 6, align: 'right', height: roundRowH - 5, lineBreak: false,
+      });
+      doc.text(value, COL.total.x, y + 4, {
+        width: COL.total.w - 2, align: 'right', height: roundRowH - 5, lineBreak: false,
+      });
+      y += roundRowH;
+    };
+    const roundOffText = `${rounding.roundOff < 0 ? '-' : ''}${fmtNum(Math.abs(rounding.roundOff))}`;
+    drawTotalLine('Round off', roundOffText, false);
+    drawTotalLine('Invoice Total', fmtNum(rounding.rounded), true);
     inItemsTable = false;
 
     // ── Amount Chargeable + summary box ─────────────────────────────────────
@@ -588,7 +609,7 @@ export async function generateInvoicePdf(orderId: string): Promise<Buffer> {
       height: summaryH - 8, lineBreak: false,
     });
     doc.font('Helvetica').fontSize(8.5);
-    doc.text(`INR ${numberToIndianWords(grandTotal)} Only`, LEFT + 165, y + 6, {
+    doc.text(`INR ${numberToIndianWords(rounding.rounded)} Only`, LEFT + 165, y + 6, {
       width: PAGE_W - 230, height: summaryH - 8,
     });
     doc.font('Helvetica-Bold').fontSize(8.5);
