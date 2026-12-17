@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Navigation, Loader2 } from 'lucide-react';
+import { Search, MapPin, Navigation, Loader2, X } from 'lucide-react';
 import { useStableSession } from '@/hooks/useStableSession';
 import { cn } from '@/lib/utils';
 import { useAddress } from '@/context/AddressContext';
@@ -11,12 +11,16 @@ import { toast } from 'sonner';
 
 interface InitialPincodeOverlayProps {
     onComplete: (pincode?: string) => void;
+    /** Controlled mode (header "Deliver to" chip): parent owns visibility and a close button shows. */
+    open?: boolean;
+    onClose?: () => void;
 }
 
 // Track if shown since last page reload
 let hasBeenShownInSession = false;
 
-export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps) {
+export function InitialPincodeOverlay({ onComplete, open, onClose }: InitialPincodeOverlayProps) {
+    const controlled = open !== undefined;
     const { session, isAuthenticated, isResolved } = useStableSession();
     const activeOutletId = session?.user?.activeOutletId ?? null;
     const [isVisible, setIsVisible] = useState(false);
@@ -35,6 +39,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
     }, []);
 
     useEffect(() => {
+        if (controlled) return;
         if (hasBeenShownInSession) return;
 
         if (!isResolved) return;
@@ -56,9 +61,25 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
 
         setIsVisible(true);
         hasBeenShownInSession = true;
-    }, [isResolved, isAuthenticated, activeOutletId]);
+    }, [controlled, isResolved, isAuthenticated, activeOutletId]);
 
-    if (!isMounted || !isVisible) return null;
+    // Fresh start each time the chip opens the pop-up.
+    useEffect(() => {
+        if (!controlled || !open) return;
+        Promise.resolve().then(() => {
+            setPincode('');
+            setPincodeError('');
+            setUnservedPincode('');
+        });
+    }, [controlled, open]);
+
+    const visible = controlled ? open : isVisible;
+    const closeSelf = () => {
+        if (controlled) onClose?.();
+        else setIsVisible(false);
+    };
+
+    if (!isMounted || !visible) return null;
 
     const syncOutletIfLoggedIn = async (addr: {
         fullAddress: string;
@@ -99,11 +120,20 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
         const detected = await detectCurrentLocation();
         if (detected) {
             if (detected.pincode) {
+                try {
+                    const res = await fetch(`/api/v1/vendors/serviceability?pincode=${detected.pincode}`);
+                    const json = await res.json();
+                    const data = json.data ?? json;
+                    if (!(data.serviceable || data.vendor_count > 0)) {
+                        setUnservedPincode(detected.pincode);
+                        return;
+                    }
+                } catch { /* network hiccup: let the visitor through, as the pincode path does */ }
                 localStorage.setItem('pincode_interacted', 'true');
                 localStorage.setItem('user_pincode', detected.pincode);
             }
             await syncOutletIfLoggedIn(detected);
-            setIsVisible(false);
+            closeSelf();
             onComplete(detected.pincode);
         }
     };
@@ -138,7 +168,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                     state: geo?.state,
                     placeId: geo?.placeId,
                 });
-                setIsVisible(false);
+                closeSelf();
                 onComplete(pincode);
             } else {
                 setUnservedPincode(pincode);
@@ -146,7 +176,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
         } catch {
             localStorage.setItem('pincode_interacted', 'true');
             localStorage.setItem('user_pincode', pincode);
-            setIsVisible(false);
+            closeSelf();
             onComplete(pincode);
         } finally {
             setCheckingPincode(false);
@@ -155,8 +185,9 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
 
     const handleExplore = () => {
         try { localStorage.setItem('pincode_interacted', 'true'); } catch { /* ignore */ }
-        setIsVisible(false);
-        onComplete();
+        closeSelf();
+        // Controlled (change-pincode) mode keeps whatever pincode the visitor already had.
+        if (!controlled) onComplete();
     };
 
     const isBusy = isDetectingLocation;
@@ -168,6 +199,16 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
 
             {/* Card */}
             <div className="relative w-full max-w-[460px] bg-white rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
+                {controlled && (
+                    <button
+                        type="button"
+                        onClick={closeSelf}
+                        aria-label="Close"
+                        className="absolute right-4 top-4 p-1.5 rounded-full hover:bg-gray-100 transition-colors"
+                    >
+                        <X size={20} className="text-gray-500" />
+                    </button>
+                )}
                 <div className="p-6 md:p-8">
 
                     {/* Header */}
