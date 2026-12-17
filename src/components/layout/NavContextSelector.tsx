@@ -236,7 +236,10 @@ export function NavContextSelector({ fallbackLabel, onFallbackClick, variant }: 
                   ? 'Add address'
                   : (currentOutlet.pincode ?? currentOutlet.name))
                 : 'Add outlet',
-            business: accountLabel(currentAccount),
+            // Buyers see the outlet they are delivering to, so two outlets of one brand never read alike.
+            business: buyer && currentOutlet && !currentOutlet.requiresAddressUpdate
+              ? currentOutlet.name
+              : accountLabel(currentAccount),
             kind: currentKind,
             needsAddress: Boolean(buyer && (currentOutlet?.requiresAddressUpdate || !currentOutlet)),
           }
@@ -313,6 +316,8 @@ export function NavContextSelector({ fallbackLabel, onFallbackClick, variant }: 
   }
 
   const businessName = accountLabel(currentAccount);
+  const needsAddressForChip = Boolean(buyer && (currentOutlet?.requiresAddressUpdate || !currentOutlet));
+  const chipName = buyer && currentOutlet && !needsAddressForChip ? currentOutlet.name : businessName;
   const needsAddress = Boolean(buyer && (currentOutlet?.requiresAddressUpdate || !currentOutlet));
   const locLabel = !buyer
     ? (currentKind === 'vendor' ? 'Supplier · browse only' : 'Brand · browse only')
@@ -523,7 +528,7 @@ export function NavContextSelector({ fallbackLabel, onFallbackClick, variant }: 
               ? <MapPin size={13} className="text-primary shrink-0" />
               : <Building2 size={13} className="text-primary shrink-0" />}
           <span className="text-[12px] font-semibold text-text truncate max-w-[220px]">
-            {`${businessName} · ${locLabel}`}
+            {`${chipName} · ${locLabel}`}
           </span>
           <ChevronDown size={13} className={cn('text-text-muted shrink-0', open && 'rotate-180')} />
         </button>
@@ -545,7 +550,7 @@ export function NavContextSelector({ fallbackLabel, onFallbackClick, variant }: 
       >
         <div className="flex flex-col items-start min-w-0 flex-1">
           <span className="text-[13px] font-semibold text-text truncate leading-tight w-full text-left">
-            {businessName}
+            {chipName}
           </span>
           <span className={cn(
             'mt-0.5 flex items-center gap-1 text-[11px] font-medium leading-none w-full min-w-0',
