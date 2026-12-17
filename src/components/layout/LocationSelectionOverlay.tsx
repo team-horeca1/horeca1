@@ -55,11 +55,13 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
 
     // ─── Sync selected address with active session outlet ────────────────
     const handleSelectAddressAndSyncOutlet = async (addr: Address) => {
+        setSelectedAddress(addr);
+        // Supplier and brand accounts have no outlets. The pick still sets the
+        // browsing location, it just skips the outlet sync.
         if (isAuthenticated && !canManageOutlets) {
-            toast.error('Switch to a restaurant or retail business to set delivery.');
+            onClose();
             return;
         }
-        setSelectedAddress(addr);
 
         // Selecting an address also makes it primary (isDefault + primaryOutletId via PATCH).
         // Only real SavedAddress UUIDs — skip guest/local ids (addr_…, current_…).
