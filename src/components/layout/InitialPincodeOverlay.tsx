@@ -92,12 +92,6 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
         }
     };
 
-    const handleSkip = () => {
-        localStorage.setItem('pincode_interacted', 'true');
-        setIsVisible(false);
-        onComplete();
-    };
-
     // ─── GPS flow ─────────────────────────────────────────────────────────
 
     const handleUseGPS = async () => {
@@ -224,14 +218,6 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                         <span className="text-[13px] font-semibold text-gray-700">
                             {isDetectingLocation ? 'Detecting location...' : 'Use my current location (GPS)'}
                         </span>
-                    </button>
-
-                    {/* Skip */}
-                    <button
-                        onClick={handleSkip}
-                        className="w-full text-[12px] font-bold text-gray-400 hover:text-gray-600 transition-colors uppercase tracking-wider py-2"
-                    >
-                        Go Without Location
                     </button>
                 </div>
             </div>
