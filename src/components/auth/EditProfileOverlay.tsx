@@ -267,9 +267,7 @@ export function EditProfileOverlay({ isOpen, onClose, userData, onSave }: EditPr
         setLatitude(place.latitude);
         setLongitude(place.longitude);
         setPlaceId(place.placeId);
-        if (place.businessName) {
-            setBusinessName(place.businessName);
-        }
+        // Google fills address, pincode and map pin only. It never writes a name.
     };
 
     const handleSave = async () => {
