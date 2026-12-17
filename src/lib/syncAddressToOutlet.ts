@@ -75,6 +75,8 @@ export interface SyncAddressToOutletParams {
     latitude?: number;
     longitude?: number;
     placeId?: string;
+    /** The outlet this saved address is already linked to. Wins over any guess. */
+    outletId?: string | null;
   };
   switchOutlet: (outletId: string) => Promise<void>;
   refreshAccounts?: () => Promise<void>;
@@ -98,7 +100,10 @@ export async function syncAddressToOutlet({
     addressLine: string;
   }>;
 
-  let matchingOutlet = dbOutlets.find((o) => o.placeId && o.placeId === addr.placeId);
+  // A saved address that already knows its outlet is matched by that link. Two addresses
+  // can share a map pin, so placeId and coordinates are only a fallback.
+  let matchingOutlet = addr.outletId ? dbOutlets.find((o) => o.id === addr.outletId) : undefined;
+  if (!matchingOutlet) matchingOutlet = dbOutlets.find((o) => o.placeId && o.placeId === addr.placeId);
   if (!matchingOutlet && addr.latitude != null && addr.longitude != null) {
     matchingOutlet = dbOutlets.find(
       (o) =>

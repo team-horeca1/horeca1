@@ -43,6 +43,7 @@ import { supplierDashboardPath } from '@/lib/businessCapability';
 import { summarizePermissions } from '@/lib/permissions/portalFeatures';
 import { useAddress } from '@/context/AddressContext';
 import { EditProfileOverlay } from './EditProfileOverlay';
+import { accountCanManageOutlets } from '@/lib/syncAddressToOutlet';
 import { LocationSelectionOverlay } from '@/components/layout/LocationSelectionOverlay';
 import { PaymentManagementOverlay } from './PaymentManagementOverlay';
 import { NotificationOverlay } from './NotificationOverlay';
@@ -143,7 +144,10 @@ export function ProfileScreen({ isOpen, onClose }: ProfileScreenProps) {
         if (!openParam) return;
         Promise.resolve().then(() => {
             if (openParam === 'outlets' || openParam === 'addresses' || openParam === 'saved-addresses') {
-                if (canViewOutlets) setIsOutletsOpen(true);
+                if (canViewOutlets) {
+                    if (accountCanManageOutlets(switcherCurrentAccount)) setIsSavedAddressesOpen(true);
+                    else setIsOutletsOpen(true);
+                }
             } else if (openParam === 'team' || openParam === 'team-members' || openParam === 'users') {
                 if (canViewTeam) setIsTeamOpen(true);
             } else if (openParam === 'roles') {
@@ -428,7 +432,12 @@ export function ProfileScreen({ isOpen, onClose }: ProfileScreenProps) {
     const businessAccountItems = !hideBusinessAccountForAdmin ? [
         { id: 'my-businesses', label: 'My Businesses', desc: 'Restaurant, supplier, and brand under this login', icon: Building2, onClick: () => { onClose(); router.push('/businesses'); } },
         ...(canSwitchBusiness ? [{ id: 'switch-business', label: 'Switch business', desc: 'Move between restaurant, supplier, and brand', icon: ArrowLeftRight, onClick: () => setIsSwitchBusinessOpen(true) }] : []),
-        ...(activeAccountIdForLinks && canSeeOutlets ? [{ id: 'outlets', label: 'Outlets & Delivery', desc: 'Branches and where orders are delivered', icon: MapPin, onClick: () => setIsOutletsOpen(true) }] : []),
+        ...(activeAccountIdForLinks && canSeeOutlets ? [
+            accountCanManageOutlets(switcherCurrentAccount)
+                // Restaurant / retail: the same panel the header "Deliver to" chip opens.
+                ? { id: 'outlets', label: 'Delivery Addresses', desc: 'Manage delivery locations', icon: MapPin, onClick: () => setIsSavedAddressesOpen(true) }
+                : { id: 'outlets', label: 'Outlets & Delivery', desc: 'Branches and where orders are delivered', icon: MapPin, onClick: () => setIsOutletsOpen(true) },
+        ] : []),
         ...(activeAccountIdForLinks && !viewingAsBuyer && canSeeTeam ? [{ id: 'team-members', label: 'Team Members', desc: 'Invite users, manage roles & access', icon: Users, onClick: () => router.push('/profile/team') }] : []),
         ...(activeAccountIdForLinks && canSeeOverview ? [{ id: 'account-overview', label: 'Account Overview', desc: 'GST, business type, members', icon: Building2, onClick: () => setIsOverviewOpen(true) }] : []),
     ] : [];
