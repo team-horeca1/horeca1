@@ -178,6 +178,7 @@ export function MandatoryDetailsGate() {
                   autoFocus
                   value={businessName}
                   onChange={(e) => { setBusinessName(e.target.value); setErrors((p) => ({ ...p, businessName: '' })); }}
+                  placeholder="Spice Route Kitchen"
                   className={inputClass(!!errors.businessName)}
                   maxLength={120}
                   autoComplete="organization"
@@ -190,6 +191,7 @@ export function MandatoryDetailsGate() {
                   id="mg-name"
                   value={fullName}
                   onChange={(e) => { setFullName(e.target.value); setErrors((p) => ({ ...p, fullName: '' })); }}
+                  placeholder="Anita Rao"
                   className={inputClass(!!errors.fullName)}
                   maxLength={80}
                   autoComplete="name"
@@ -202,6 +204,7 @@ export function MandatoryDetailsGate() {
                   id="mg-pin"
                   value={pincode}
                   onChange={(e) => { setPincode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErrors((p) => ({ ...p, pincode: '' })); }}
+                  placeholder="400001"
                   className={inputClass(!!errors.pincode)}
                   inputMode="numeric"
                   maxLength={6}

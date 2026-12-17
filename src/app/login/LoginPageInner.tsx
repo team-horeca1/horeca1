@@ -272,7 +272,7 @@ export default function LoginPageInner() {
                     disabled={isLoading}
                     className={cn(
                       'w-[60px] h-[60px] text-center text-[24px] font-[800] border-2 rounded-xl outline-none transition-all',
-                      digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-400 bg-white',
+                      digit ? 'border-primary bg-primary-light text-primary' : 'border-[#7A8450] bg-white',
                       'focus:border-primary',
                       isLoading && 'opacity-60 cursor-not-allowed',
                     )}
