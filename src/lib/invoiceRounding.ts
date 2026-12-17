@@ -26,3 +26,14 @@ export function roundInvoiceTotal(total: number): InvoiceRounding {
     rounded: roundedRupees,
   };
 }
+
+/**
+ * Amount a customer actually pays for an order: the order total rounded to a
+ * whole rupee by the invoice rule. Zero stays zero (fully wallet or credit
+ * covered). Any positive total is floored at 1 rupee because Razorpay cannot
+ * charge less.
+ */
+export function payableTotal(total: number): number {
+  if (!(total > 0)) return 0;
+  return Math.max(1, roundInvoiceTotal(total).rounded);
+}

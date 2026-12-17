@@ -18,3 +18,15 @@ describe('roundInvoiceTotal', () => {
     expect(roundInvoiceTotal(0.1 + 0.2 + 99.2).rounded).toBe(100);
   });
 });
+
+import { payableTotal } from './invoiceRounding';
+describe('payableTotal', () => {
+  it('rounds the amount charged', () => {
+    expect(payableTotal(562.99)).toBe(563);
+    expect(payableTotal(1305.01)).toBe(1305);
+  });
+  it('keeps zero at zero and floors positive totals at 1', () => {
+    expect(payableTotal(0)).toBe(0);
+    expect(payableTotal(0.3)).toBe(1);
+  });
+});
