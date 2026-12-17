@@ -2,7 +2,7 @@
  * Phone OTP via MSG91 Verify API (`/api/v5/otp`) — same path as login/register.
  * Delivery POD OTP must use this so customers get the same SMS experience.
  */
-export async function sendPhoneOtp(phoneRaw: string, otp: string): Promise<void> {
+export async function sendPhoneOtp(phoneRaw: string, otp: string, expiryMinutes = 10): Promise<void> {
   const digits = phoneRaw.replace(/\D/g, '');
   const phone =
     digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
@@ -31,7 +31,7 @@ export async function sendPhoneOtp(phoneRaw: string, otp: string): Promise<void>
   url.searchParams.set('template_id', templateId!);
   url.searchParams.set('mobile', mobile);
   url.searchParams.set('otp', otp);
-  url.searchParams.set('otp_expiry', '10');
+  url.searchParams.set('otp_expiry', String(expiryMinutes));
   url.searchParams.set('sender', sender);
 
   const res = await fetch(url.toString());

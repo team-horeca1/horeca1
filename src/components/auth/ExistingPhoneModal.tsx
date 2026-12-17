@@ -21,54 +21,24 @@ interface ExistingPhoneModalProps {
 }
 
 function intentCopy(
-  intent: ExistingPhoneIntent,
-  accountLabel: string,
-  phone: string,
   contactType: 'phone' | 'email',
-  suggestedAction: 'login_to_link' | 'login_only',
 ): { title: string; body: string; cta: string; contactLabel: string; useDifferent: string } {
-  const digits = phone.replace(/\D/g, '').slice(-10);
-  const masked = digits.length === 10 ? `+91 ${digits.slice(0, 5)} ${digits.slice(5)}` : phone;
-  const contactWord = contactType === 'email' ? 'email address' : 'mobile number';
-  const contactLabel = contactType === 'email' ? 'Email' : 'Mobile';
-  const useDifferent = contactType === 'email' ? 'Use a different email' : 'Use a different number';
-  const existing = accountLabel || 'Horeca1';
-  const contactBit = contactType === 'email'
-    ? `This email is already a ${existing}`
-    : `This number (${masked}) is already a ${existing}`;
-
-  const wanted =
-    intent === 'vendor' ? 'Supplier'
-      : intent === 'brand' ? 'Brand'
-        : 'Restaurant or Retail';
-
-  if (suggestedAction === 'login_only') {
-    return {
-      title: `You already have a ${wanted}`,
-      body: `${contactBit}. Log in with the same account.`,
-      cta: 'Log in',
-      contactLabel,
-      useDifferent,
-    };
-  }
-
+  const isEmail = contactType === 'email';
   return {
-    title: 'You already have a Horeca1 account',
-    body: `${contactBit}. You can add a ${wanted} on the same login.`,
-    cta: `Log in & add ${wanted === 'Restaurant or Retail' ? 'restaurant' : wanted.toLowerCase()}`,
-    contactLabel,
-    useDifferent,
+    title: 'You already have an account',
+    body: isEmail
+      ? 'This email is already registered with Horeca1. Log in with an OTP.'
+      : 'This number is already registered with Horeca1. Log in with an OTP.',
+    cta: 'Log in with OTP',
+    contactLabel: isEmail ? 'Email' : 'Mobile',
+    useDifferent: isEmail ? 'Use a different email' : 'Use a different number',
   };
 }
 
 export function ExistingPhoneModal({
   isOpen,
   phone,
-  hcidDisplay,
-  accountLabel,
-  intent,
   redirectTo,
-  suggestedAction,
   contactType = 'phone',
   onClose,
   onUseDifferentNumber,
@@ -82,8 +52,7 @@ export function ExistingPhoneModal({
   if (redirectTo) loginQs.set('redirect', redirectTo);
   const loginHref = `/login?${loginQs.toString()}`;
 
-  const copy = intentCopy(intent, accountLabel, phone, contactType, suggestedAction);
-  const showHcid = !!hcidDisplay;
+  const copy = intentCopy(contactType);
 
   return (
     <div className="fixed inset-0 z-[14000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-150">
@@ -111,23 +80,7 @@ export function ExistingPhoneModal({
                   : `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`}
               </span>
             </div>
-            {showHcid && (
-              <div className="flex justify-between gap-3 text-[12px]">
-                <span className="text-gray-400 font-bold uppercase tracking-wider">HCID</span>
-                <span className="font-bold text-primary tracking-wider">{hcidDisplay}</span>
-              </div>
-            )}
-            <div className="flex justify-between gap-3 text-[12px]">
-              <span className="text-gray-400 font-bold uppercase tracking-wider">Account type</span>
-              <span className="font-bold text-gray-800">{accountLabel}</span>
-            </div>
           </div>
-
-          {suggestedAction === 'login_only' && (
-            <p className="text-[12px] text-gray-500 leading-relaxed">
-              If you forgot your password, use OTP login on the next screen.
-            </p>
-          )}
         </div>
 
         <div className="p-5 border-t border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 bg-gray-50/50">

@@ -168,7 +168,11 @@ export default function LoginPageInner() {
       if (result?.error) {
         leavingRef.current = false;
         clearLoginHandoff();
-        setApiError('Invalid or expired OTP. Please try again.');
+        setApiError(
+          result.code === 'locked'
+            ? 'Too many wrong codes. Please request a new code.'
+            : 'Invalid or expired OTP. Please try again.',
+        );
         setOtp(['', '', '', '']);
         setTimeout(() => otpRefs[0].current?.focus(), 50);
       } else {
@@ -219,7 +223,11 @@ export default function LoginPageInner() {
       if (result?.error) {
         leavingRef.current = false;
         clearLoginHandoff();
-        setApiError('Invalid credentials');
+        setApiError(
+          result.code === 'locked'
+            ? 'Too many wrong attempts. Try again in 15 minutes, or log in with an OTP.'
+            : 'Invalid credentials',
+        );
       } else await goPostLogin();
     } catch { setApiError('Something went wrong.'); }
     finally { setIsLoading(false); }
@@ -264,7 +272,7 @@ export default function LoginPageInner() {
                     disabled={isLoading}
                     className={cn(
                       'w-[60px] h-[60px] text-center text-[24px] font-[800] border-2 rounded-xl outline-none transition-all',
-                      digit ? 'border-primary bg-primary-light text-primary' : 'border-gray-200 bg-white',
+                      digit ? 'border-primary bg-primary-light text-primary' : 'border-[#7A8450] bg-white',
                       'focus:border-primary',
                       isLoading && 'opacity-60 cursor-not-allowed',
                     )}

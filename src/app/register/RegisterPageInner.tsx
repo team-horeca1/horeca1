@@ -4,37 +4,29 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signIn, useSession } from 'next-auth/react';
-import {
-  Loader2, ArrowLeft, Check,
-} from 'lucide-react';
+import { Loader2, ArrowLeft, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { FORM } from '@/components/ui/form';
+import { FORM, FormField, inputClass } from '@/components/ui/form';
 import { RegisterRolePicker } from '@/components/auth/RegisterRolePicker';
 import { ExistingPhoneModal } from '@/components/auth/ExistingPhoneModal';
 import { accountLabelFromCheck, existingPhoneRedirect } from '@/lib/auth/phoneCheckLabels';
 import type { PhoneCheckResult } from '@/lib/auth/checkPhoneLookup';
-import {
-  CustomerProfileForm,
-  type CustomerProfileValues,
-} from '@/components/features/customer/CustomerProfileForm';
-import { EMPTY_CUSTOMER_PROFILE } from '@/components/features/customer/customerProfileDefaults';
-import {
-  validateCustomerProfile,
-  validateFieldBlur,
-  derivedFullName,
-  derivedLegalName,
-} from '@/lib/validators/customer-profile';
 
 const RESEND_COOLDOWN = 60;
 
-type Step = 'form' | 'otp' | 'complete' | 'success';
+type Step = 'form' | 'otp' | 'success';
 
+/**
+ * Customer sign-up: mobile number, then OTP. Nothing else is asked here.
+ * Name, business name and pincode are collected by the permanent pop-up
+ * (MandatoryDetailsGate) the moment the new customer lands on the site.
+ */
 export default function RegisterPageInner() {
   const params = useSearchParams();
   const router = useRouter();
   const redirectTo = params?.get('redirect') || null;
   const role = params?.get('role');
-  const prefilledPhone = params?.get('phone')?.replace(/\D/g, '').slice(0, 10) ?? '';
+  const prefilledPhone = params?.get('phone')?.replace(/\D/g, '').slice(-10) ?? '';
   const prefilledEmail = (params?.get('email') ?? '').trim().toLowerCase();
   const { status: sessionStatus } = useSession();
 
@@ -48,59 +40,29 @@ export default function RegisterPageInner() {
     }
   }, [role, redirectTo, router]);
 
-  const devStep = process.env.NODE_ENV !== 'production' ? (params?.get('step') as Step | null) : null;
-  const [step, setStep] = useState<Step>(devStep || 'form');
+  const [step, setStep] = useState<Step>('form');
 
   useEffect(() => {
     if (sessionStatus !== 'authenticated') return;
-    if (step === 'complete' || step === 'otp' || step === 'success') return;
+    if (step === 'otp' || step === 'success') return;
     if (role === 'customer') {
       window.location.href = '/businesses?add=buyer';
       return;
     }
     window.location.href = '/businesses';
-  }, [sessionStatus, redirectTo, step, role]);
+  }, [sessionStatus, step, role]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [apiError, setApiError] = useState('');
-  const [profile, setProfile] = useState<CustomerProfileValues>(() => ({
-    ...EMPTY_CUSTOMER_PROFILE,
-    ...(prefilledPhone.length === 10
-      ? { phone: prefilledPhone, mobilePhone: prefilledPhone }
-      : {}),
-    ...(prefilledEmail.includes('@') ? { email: prefilledEmail } : {}),
-  }));
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [phone, setPhone] = useState(prefilledPhone);
+  const [phoneError, setPhoneError] = useState('');
 
   const [existingPhoneModal, setExistingPhoneModal] = useState<{
     phone: string;
     hcidDisplay?: string;
     accountLabel: string;
     suggestedAction: 'login_to_link' | 'login_only';
-    contactType?: 'phone' | 'email';
   } | null>(null);
-
-  const setFE = useCallback((key: string, msg: string) => {
-    setFieldErrors(prev => {
-      if (!msg && !prev[key]) return prev;
-      if (msg && prev[key] === msg) return prev;
-      const next = { ...prev };
-      if (msg) next[key] = msg; else delete next[key];
-      return next;
-    });
-  }, []);
-
-  const handleFieldBlur = useCallback((field: string, value: string) => {
-    const msg = validateFieldBlur(field, value);
-    setFE(field, msg);
-  }, [setFE]);
-
-  const patchProfile = useCallback((patch: Partial<CustomerProfileValues>) => {
-    setProfile(prev => ({ ...prev, ...patch }));
-    setApiError('');
-  }, []);
 
   const [otp, setOtp] = useState<string[]>(['', '', '', '']);
   const otpRefs = [useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null)];
@@ -126,16 +88,11 @@ export default function RegisterPageInner() {
 
   const handleSendOtp = async () => {
     setApiError('');
-    const validation = validateCustomerProfile({ ...profile, password }, 'selfRegisterLite');
-    if (!validation.success) {
-      setFieldErrors(validation.errors);
-      setApiError(validation.message ?? 'Please fix the highlighted fields');
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      setPhoneError('Enter a valid 10-digit mobile number');
       return;
     }
-    setFieldErrors({});
-
-    const phone = (profile.phone ?? profile.mobilePhone ?? '').replace(/\D/g, '').slice(-10);
-    const email = (profile.email ?? '').trim().toLowerCase();
+    setPhoneError('');
 
     setIsLoading(true);
     try {
@@ -152,7 +109,6 @@ export default function RegisterPageInner() {
           hcidDisplay: data.hcidDisplay,
           accountLabel: accountLabelFromCheck(data),
           suggestedAction: data.suggestedAction === 'login_only' ? 'login_only' : 'login_to_link',
-          contactType: 'phone',
         });
         return;
       }
@@ -160,26 +116,10 @@ export default function RegisterPageInner() {
       const res = await fetch('/api/v1/auth/otp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone,
-          ...(email ? { email } : {}),
-          mode: 'register',
-          intent: 'customer',
-        }),
+        body: JSON.stringify({ phone, mode: 'register', intent: 'customer' }),
       });
       const data = await res.json();
       if (!data.success) {
-        if (data.code === 'EMAIL_EXISTS' && data.data) {
-          const existing = data.data as PhoneCheckResult;
-          setExistingPhoneModal({
-            phone: email,
-            hcidDisplay: existing.hcidDisplay,
-            accountLabel: accountLabelFromCheck(existing),
-            suggestedAction: existing.suggestedAction === 'login_only' ? 'login_only' : 'login_to_link',
-            contactType: 'email',
-          });
-          return;
-        }
         setApiError(data.error || 'Failed to send OTP');
         return;
       }
@@ -194,86 +134,28 @@ export default function RegisterPageInner() {
     if (code.length !== 4 || isLoading) return;
     setIsLoading(true);
     setApiError('');
-    const phone = (profile.phone ?? profile.mobilePhone ?? '').replace(/\D/g, '').slice(-10);
-    const fullName = derivedFullName(profile);
-    const businessName = derivedLegalName(profile);
-
     try {
       const result = await signIn('otp', {
         phone,
         loginEmail: '',
         code,
-        fullName,
-        businessName,
-        email: profile.email?.trim() ?? '',
-        password,
         role: 'customer',
         isRegister: 'true',
         redirect: false,
-        firstName: profile.firstName ?? '',
-        lastName: profile.lastName ?? '',
-        displayName: profile.displayName ?? '',
-        tradeName: profile.displayName ?? '',
       });
       if (result?.error) {
-        setApiError('Invalid or expired OTP. Please try again.');
+        setApiError(
+          result.code === 'locked'
+            ? 'Too many wrong codes. Please request a new code.'
+            : 'Invalid or expired OTP. Please try again.',
+        );
         setOtp(['', '', '', '']);
         setTimeout(() => otpRefs[0].current?.focus(), 50);
       } else {
-        setStep('complete');
+        setStep('success');
+        setTimeout(() => goPostLogin(), 600);
       }
     } catch { setApiError('Something went wrong. Please try again.'); }
-    finally { setIsLoading(false); }
-  };
-
-  const handleCompleteProfile = async () => {
-    setApiError('');
-    const validation = validateCustomerProfile({ ...profile, password }, 'completeProfile');
-    if (!validation.success) {
-      setFieldErrors(validation.errors);
-      setApiError(validation.message ?? 'Please fix the highlighted fields');
-      return;
-    }
-    setFieldErrors({});
-    setIsLoading(true);
-    try {
-      const res = await fetch('/api/v1/me/complete-profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          salutation: profile.salutation ?? '',
-          designation: profile.designation ?? '',
-          businessType: profile.businessType ?? '',
-          subType: profile.subType ?? '',
-          cuisine: profile.cuisine ?? '',
-          workPhone: profile.workPhone ?? '',
-          password,
-          gstTreatment: profile.gstTreatment ?? '',
-          placeOfSupply: profile.placeOfSupply ?? '',
-          gstin: (profile.gstin ?? '').toUpperCase().trim(),
-          pan: (profile.pan ?? '').toUpperCase().trim(),
-          fssaiNumber: profile.fssaiNumber ?? '',
-          outletName: profile.outletName ?? '',
-          addressLine: profile.addressLine ?? profile.billingAddressLine ?? '',
-          flatInfo: profile.flatInfo ?? '',
-          landmark: profile.landmark ?? '',
-          city: profile.city ?? profile.billingCity ?? '',
-          state: profile.state ?? profile.billingState ?? '',
-          pincode: profile.pincode ?? profile.billingPincode ?? '',
-          latitude: profile.latitude ?? null,
-          longitude: profile.longitude ?? null,
-          placeId: profile.placeId ?? null,
-        }),
-      });
-      const data = await res.json();
-      if (!data.success) {
-        setApiError(data.error?.message || data.error || 'Could not save profile');
-        return;
-      }
-      setStep('success');
-      setTimeout(() => goPostLogin(), 800);
-    } catch { setApiError('Could not save profile. Please try again.'); }
     finally { setIsLoading(false); }
   };
 
@@ -299,7 +181,7 @@ export default function RegisterPageInner() {
 
   const registerOptionsQs = new URLSearchParams();
   if (redirectTo) registerOptionsQs.set('redirect', redirectTo);
-  if (prefilledPhone.length === 10) registerOptionsQs.set('phone', prefilledPhone);
+  if (phone.length === 10) registerOptionsQs.set('phone', phone);
   if (prefilledEmail.includes('@')) registerOptionsQs.set('email', prefilledEmail);
   const registerOptionsHref = registerOptionsQs.size
     ? `/register?${registerOptionsQs.toString()}`
@@ -340,8 +222,6 @@ export default function RegisterPageInner() {
   }
 
   if (step === 'otp') {
-    const phone = (profile.phone ?? profile.mobilePhone ?? '').replace(/\D/g, '').slice(-10);
-    const email = (profile.email ?? '').trim().toLowerCase();
     return (
       <CenteredCard>
         <div className="p-6 sm:p-8">
@@ -355,12 +235,6 @@ export default function RegisterPageInner() {
             <span className="font-bold text-gray-700">
               +91 {phone.slice(0, 5)} {phone.slice(5)}
             </span>
-            {email ? (
-              <>
-                {' '}and{' '}
-                <span className="font-bold text-gray-700">{email}</span>
-              </>
-            ) : null}
           </p>
           {apiError && <ErrorBanner>{apiError}</ErrorBanner>}
           <div className="flex gap-3 justify-center my-6">
@@ -371,7 +245,7 @@ export default function RegisterPageInner() {
                 disabled={isLoading}
                 className={cn(
                   'w-[58px] h-[58px] text-center text-[22px] font-[800] border-2 rounded-2xl outline-none transition-all',
-                  digit ? 'border-primary bg-primary-light/40 text-primary ring-2 ring-primary/10' : 'border-gray-200 bg-[#FAFAFA] focus:bg-white',
+                  digit ? 'border-primary bg-primary-light/40 text-primary ring-2 ring-primary/10' : 'border-[#7A8450] bg-white',
                   'focus:border-primary focus:ring-4 focus:ring-primary/10',
                   isLoading && 'opacity-60 cursor-not-allowed',
                 )}
@@ -381,7 +255,7 @@ export default function RegisterPageInner() {
           <button onClick={() => handleVerifyOtp(otp.join(''))} disabled={isLoading || otp.join('').length !== 4}
             className={cn(FORM.primaryBtn, 'w-full py-3.5')}>
             {isLoading && <Loader2 size={18} className="animate-spin" />}
-            Verify &amp; Create Account
+            Verify and continue
           </button>
           <div className="text-center mt-5">
             {resendTimer > 0 ? (
@@ -397,112 +271,44 @@ export default function RegisterPageInner() {
     );
   }
 
-  if (step === 'complete') {
-    return (
-      <div className="flex items-start justify-center px-4 py-5 min-h-[calc(100vh-150px)]">
-        <div className="w-full max-w-[1080px] rounded-[20px] bg-white shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-[#EEEEEE]">
-          <div className="px-5 sm:px-7 pt-6 sm:pt-7 pb-5 border-b border-[#F5F5F5]">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-primary mb-1">Almost there</p>
-            <h1 className="text-[clamp(1.25rem,2vw+0.5rem,1.5rem)] font-[800] text-[#181725] leading-tight">
-              Complete your profile
-            </h1>
-            <p className="text-[13px] text-gray-500 mt-1">
-              Optional — helps vendors serve you better. You can do this later from Profile.
-            </p>
-          </div>
-          <div className="p-5 sm:p-7">
-            {apiError && <ErrorBanner>{apiError}</ErrorBanner>}
-            <CustomerProfileForm
-              value={profile}
-              onChange={patchProfile}
-              errors={fieldErrors}
-              onFieldBlur={handleFieldBlur}
-              layout="wide"
-              mode="full"
-              businessTypeInput="text"
-              omitCoreFields
-              visibleSections={{ contact: true, business: true, auth: true, tax: true, address: true }}
-              collapsedSections={['tax', 'address']}
-              showPassword
-              password={password}
-              onPasswordChange={setPassword}
-              showPasswordToggle
-              passwordVisible={showPassword}
-              onTogglePassword={() => setShowPassword(v => !v)}
-            />
-            <div className="mt-6 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCompleteProfile()}
-                disabled={isLoading}
-                className={cn(FORM.primaryBtn, 'w-full h-[46px]')}
-              >
-                {isLoading && <Loader2 size={18} className="animate-spin" />}
-                Save &amp; continue
-              </button>
-              <button
-                type="button"
-                onClick={goPostLogin}
-                disabled={isLoading}
-                className="w-full py-2.5 text-[13px] font-semibold text-gray-500 hover:text-gray-700 transition-colors"
-              >
-                Skip for now
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-start justify-center px-4 py-5 min-h-[calc(100vh-150px)]">
-      <div className="w-full max-w-[1080px] rounded-[20px] bg-white shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-[#EEEEEE]">
-        <div className="px-5 sm:px-7 pt-6 sm:pt-7 pb-5 border-b border-[#F5F5F5]">
-          <Link
-            href={registerOptionsHref}
-            className="inline-flex items-center gap-1.5 text-[12px] font-bold text-gray-400 hover:text-primary transition-colors mb-4"
-          >
-            <ArrowLeft size={14} /> All signup options
+    <CenteredCard>
+      <div className="p-6 sm:p-8">
+        <Link
+          href={registerOptionsHref}
+          className="inline-flex items-center gap-1.5 text-[12px] font-bold text-gray-400 hover:text-primary transition-colors mb-4"
+        >
+          <ArrowLeft size={14} /> All signup options
+        </Link>
+        <h1 className="text-[22px] font-[800] text-gray-800 mb-1 leading-tight">Create your account</h1>
+        <p className="text-[13px] text-gray-500 mb-5">Enter your mobile number. We&apos;ll send a code to verify it.</p>
+        {apiError && <ErrorBanner>{apiError}</ErrorBanner>}
+        <form onSubmit={(e) => { e.preventDefault(); void handleSendOtp(); }} noValidate>
+          <FormField label="Mobile number" required error={phoneError}>
+            <input
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              autoFocus
+              maxLength={10}
+              value={phone}
+              onChange={(e) => { setPhone(e.target.value.replace(/\D/g, '').slice(0, 10)); setPhoneError(''); setApiError(''); }}
+              placeholder="10-digit mobile number"
+              className={inputClass(!!phoneError)}
+            />
+          </FormField>
+          <button type="submit" disabled={isLoading} className={cn(FORM.primaryBtn, 'w-full mt-5')}>
+            {isLoading && <Loader2 size={18} className="animate-spin" />}
+            Send OTP
+          </button>
+        </form>
+        <p className="text-[13px] text-gray-500 text-center mt-5">
+          Already have an account?{' '}
+          <Link href={`/login${redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`}
+            className="text-primary font-[800] hover:underline">
+            Login
           </Link>
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-primary mb-1">Customer signup</p>
-              <h1 className="text-[clamp(1.25rem,2vw+0.5rem,1.5rem)] font-[800] text-[#181725] leading-tight">
-                Create your account
-              </h1>
-              <p className="text-[13px] text-gray-500 mt-1">Sign up to start ordering for your business.</p>
-            </div>
-            <p className="text-[13px] text-gray-500 lg:text-right shrink-0">
-              Already have an account?{' '}
-              <Link href={`/login${redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : ''}`}
-                className="text-primary font-[800] hover:underline">
-                Login
-              </Link>
-            </p>
-          </div>
-        </div>
-
-        <div className="p-5 sm:p-7">
-          {apiError && <ErrorBanner>{apiError}</ErrorBanner>}
-
-          <CustomerProfileForm
-            value={profile}
-            onChange={patchProfile}
-            errors={fieldErrors}
-            onFieldBlur={handleFieldBlur}
-            layout="wide"
-            mode="full"
-            visibleSections={{ contact: true, business: true, auth: true, tax: true, address: true }}
-          />
-
-          <div className="mt-6">
-            <button onClick={handleSendOtp} disabled={isLoading} className={cn(FORM.primaryBtn, 'w-full h-[46px]')}>
-              {isLoading && <Loader2 size={18} className="animate-spin" />}
-              Send OTP
-            </button>
-          </div>
-        </div>
+        </p>
       </div>
 
       <ExistingPhoneModal
@@ -516,19 +322,15 @@ export default function RegisterPageInner() {
           existingPhoneModal?.suggestedAction ?? 'login_to_link',
         )}
         suggestedAction={existingPhoneModal?.suggestedAction ?? 'login_to_link'}
-        contactType={existingPhoneModal?.contactType ?? 'phone'}
+        contactType="phone"
         onClose={() => setExistingPhoneModal(null)}
         onUseDifferentNumber={() => {
           setExistingPhoneModal(null);
-          if (existingPhoneModal?.contactType === 'email') {
-            patchProfile({ email: '' });
-          } else {
-            patchProfile({ phone: '', mobilePhone: '' });
-          }
+          setPhone('');
           setApiError('');
         }}
       />
-    </div>
+    </CenteredCard>
   );
 }
 

@@ -12,7 +12,8 @@
  * Tokens:
  *   height   44px        radius   10px
  *   bg       #FAFAFA → white on focus
- *   border   #E9E3DD     focus    #6B1D2E (ring + border)
+ *   border   #7A8450 olive, 1.5px   focus  #1F5F6B petrol (ring + border)
+ *   placeholder  #9AA3C2 (light periwinkle, reads as a prompt, not a value)
  *   label    13px / medium / #667085 / sentence case
  *   accent   #6B1D2E
  */
@@ -30,9 +31,9 @@ export const FORM = {
 } as const;
 
 const CONTROL_BASE =
-  'w-full bg-white focus:bg-white border rounded-xl text-[15px] text-[#1C1C1C] caret-[#1C1C1C] placeholder:text-text-muted outline-none transition-all duration-150 [color-scheme:light] [&:-webkit-autofill]:[-webkit-text-fill-color:#1C1C1C] [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#fff]';
+  'w-full bg-white focus:bg-white border-[1.5px] rounded-xl text-[15px] text-[#1C1C1C] caret-[#1C1C1C] placeholder:text-[#9AA3C2] outline-none transition-all duration-150 [color-scheme:light] [&:-webkit-autofill]:[-webkit-text-fill-color:#1C1C1C] [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#fff]';
 const CONTROL_OK =
-  'border-divider focus:border-primary focus:ring-2 focus:ring-primary/10';
+  'border-[#7A8450] focus:border-[#1F5F6B] focus:ring-2 focus:ring-[#1F5F6B]/20';
 const CONTROL_ERR =
   'border-error focus:border-error focus:ring-2 focus:ring-error/10';
 const CONTROL_DISABLED = 'disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed';
