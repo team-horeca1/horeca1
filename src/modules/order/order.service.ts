@@ -1,3 +1,4 @@
+import { payableTotal } from '@/lib/invoiceRounding';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { Prisma, type OrderStatus } from '@prisma/client';
@@ -633,8 +634,9 @@ export class OrderService {
         const vo = p.vo;
         const couponShare = couponApp?.perOrder[i] ?? 0;
         const walletApplied = walletShares[i] ?? 0;
-        const totalAmount = round2(
-          Math.max(0, p.subtotal - p.promoDiscount - couponShare - walletApplied),
+        // Whole-rupee payable amount (same rule as the invoice); this is what Razorpay charges.
+        const totalAmount = payableTotal(
+          round2(Math.max(0, p.subtotal - p.promoDiscount - couponShare - walletApplied)),
         );
 
         // Vendor promo consumes a use only when it actually applies.
@@ -1290,7 +1292,7 @@ export class OrderService {
         where: { id: orderId },
         // Coupon + wallet amounts stay fixed when ops edit quantities; the
         // payable just shrinks/grows around them (clamped at 0).
-        data: { subtotal, totalAmount: Math.max(0, subtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied)) },
+        data: { subtotal, totalAmount: payableTotal(round2(subtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied))) },
       });
     }, { isolationLevel: 'Serializable' });
   }
@@ -1358,7 +1360,7 @@ export class OrderService {
           deliveryAddressSnapshot: order.deliveryAddressSnapshot as Prisma.InputJsonValue,
           status: 'pending',
           acceptedAt: order.acceptedAt ?? new Date(),
-          subtotal: childSubtotal, totalAmount: childSubtotal,
+          subtotal: childSubtotal, totalAmount: payableTotal(childSubtotal),
           paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
           deliverySlotId: order.deliverySlotId, salespersonId: order.salespersonId,
           notes: order.notes, items: { create: childItems },
@@ -1392,7 +1394,7 @@ export class OrderService {
         // earn separate campaign cashback — re-evaluating would risk
         // double-counting per-user limits and bypassing a coupon's
         // stacksWithCashback=false block. (Deliberate Phase-1 behaviour.)
-        data: { subtotal: parentSubtotal, totalAmount: Math.max(0, parentSubtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied)) },
+        data: { subtotal: parentSubtotal, totalAmount: payableTotal(round2(parentSubtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied))) },
       });
       // Reservation total is unchanged — the same units now span two orders.
       return {
@@ -1401,7 +1403,7 @@ export class OrderService {
         childOrderNumber: child.orderNumber,
         userId: order.userId,
         vendorId,
-        totalAmount: childSubtotal,
+        totalAmount: payableTotal(childSubtotal),
         items: childItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
       };
     }, { isolationLevel: 'Serializable' });
@@ -1781,9 +1783,8 @@ export class OrderService {
         data: {
           isPartial: true,
           subtotal: newSubtotal,
-          totalAmount: Math.max(
-            0,
-            newSubtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied),
+          totalAmount: payableTotal(
+            round2(newSubtotal - Number(order.promoDiscount) - Number(order.couponDiscount) - Number(order.walletApplied)),
           ),
         },
         include: { items: true },
