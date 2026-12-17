@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { payableTotal } from '@/lib/invoiceRounding';
+import { RoundOffLine } from '@/components/ui/RoundOffLine';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronLeft, Clock, CheckCircle2, Shield, User, Loader2, Check, MapPin, AlertCircle, ChevronDown } from 'lucide-react';
@@ -854,7 +856,13 @@ function CheckoutPageContent() {
     const walletUseEst = useRewardsWallet && !couponBlocksWallet
         ? Math.min(rewardsBalance, Math.max(0, payableAfterCoupon - (selectedPayment === 'online' ? 1 : 0)))
         : 0;
-    const estimatedPayable = Math.max(0, Math.round((payableAfterCoupon - walletUseEst) * 100) / 100);
+    const exactPayable = Math.max(0, Math.round((payableAfterCoupon - walletUseEst) * 100) / 100);
+    // Whole-rupee amount actually charged. The server rounds each vendor PO on its
+    // own, so with several POs we split the estimate in proportion to each PO's value.
+    const estimatedPayable = selectedGroups.length > 1 && selectedTotal > 0
+        ? selectedGroups.reduce((sum, g) => sum + payableTotal(Math.round(exactPayable * (g.subtotal / selectedTotal) * 100) / 100), 0)
+        : payableTotal(exactPayable);
+    const roundOffEst = Math.round((estimatedPayable - exactPayable) * 100) / 100;
     const billAmountClass = promoPreviewUpdating || couponValidating
         ? 'opacity-50 transition-opacity duration-200'
         : 'transition-opacity duration-200';
@@ -1752,6 +1760,9 @@ function CheckoutPageContent() {
                                                 Estimated cashback — credited after delivery{estimatedCashback.campaignName ? ` · ${estimatedCashback.campaignName}` : ''}
                                             </p>
                                         </div>
+                                    )}
+                                    {roundOffEst !== 0 && (
+                                        <RoundOffLine amount={roundOffEst} size="md" className={billAmountClass} />
                                     )}
                                     <div className="border-t border-dashed border-[#D0D0D0] pt-4 flex justify-between items-baseline">
                                         <span className="text-[15px] font-bold text-[#181725]">Total Payable</span>
