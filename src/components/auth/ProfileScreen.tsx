@@ -43,7 +43,7 @@ import { supplierDashboardPath } from '@/lib/businessCapability';
 import { summarizePermissions } from '@/lib/permissions/portalFeatures';
 import { useAddress } from '@/context/AddressContext';
 import { EditProfileOverlay } from './EditProfileOverlay';
-import { SavedAddressesOverlay } from './SavedAddressesOverlay';
+import { LocationSelectionOverlay } from '@/components/layout/LocationSelectionOverlay';
 import { PaymentManagementOverlay } from './PaymentManagementOverlay';
 import { NotificationOverlay } from './NotificationOverlay';
 import { GeneralInformationOverlay } from './GeneralInformationOverlay';
@@ -1366,7 +1366,7 @@ export function ProfileScreen({ isOpen, onClose }: ProfileScreenProps) {
             />
 
             {/* Delivery Addresses Overlay */}
-            <SavedAddressesOverlay
+            <LocationSelectionOverlay
                 isOpen={isSavedAddressesOpen}
                 onClose={() => setIsSavedAddressesOpen(false)}
             />
