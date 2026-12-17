@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useAutoRefresh } from '@/hooks/useAutoRefresh';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import Link from 'next/link';
 import {
   Search,
@@ -63,6 +65,8 @@ export default function OrdersPage() {
   const [stats, setStats] = useState<OrderStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
@@ -114,8 +118,9 @@ export default function OrdersPage() {
       payment?: string;
       paymentMethod?: string;
       vendorId?: string;
+      silent?: boolean;
     }) => {
-      setLoading(true);
+      if (!opts.silent) setLoading(true);
       const url = new URL('/api/v1/admin/orders', window.location.origin);
       url.searchParams.set('limit', String(PAGE_SIZE));
       if (opts.tab !== 'all') url.searchParams.set('status', opts.tab);
@@ -135,10 +140,11 @@ export default function OrdersPage() {
             if (json.data.stats) setStats(json.data.stats as OrderStats);
             setCursor(json.data.nextCursor);
             setHasMore(json.data.hasMore);
+            setUpdatedAt(new Date());
           }
         })
         .catch(console.error)
-        .finally(() => setLoading(false));
+        .finally(() => { setLoading(false); setRefreshing(false); });
     },
     [],
   );
@@ -190,6 +196,24 @@ export default function OrdersPage() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateFrom, dateTo, paymentStatusFilter, paymentMethodFilter, vendorIdFilter]);
+
+  // Refresh the first page in place. Later pages and in-flight actions are left alone.
+  const refreshNow = (manual: boolean) => {
+    if (cursorStack.length > 0 && !manual) return;
+    if (busyId) return;
+    if (manual) setRefreshing(true);
+    fetchOrders({
+      tab: activeTab,
+      q: searchQuery,
+      from: dateFrom,
+      to: dateTo,
+      payment: paymentStatusFilter,
+      paymentMethod: paymentMethodFilter,
+      vendorId: vendorIdFilter,
+      silent: true,
+    });
+  };
+  useAutoRefresh(() => refreshNow(false), 30_000);
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
@@ -276,6 +300,8 @@ export default function OrdersPage() {
           </p>
         </div>
 
+        <div className="flex items-center gap-3 w-full md:w-auto">
+        <RefreshButton onClick={() => refreshNow(true)} refreshing={refreshing} updatedAt={updatedAt} />
         <div className="relative w-full md:w-[280px]">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9CA3AF]" size={16} />
           <input
@@ -285,6 +311,7 @@ export default function OrdersPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             className="h-12 w-full bg-white border border-divider rounded-[12px] pl-10 pr-4 text-[13px] outline-none placeholder:text-[#9CA3AF] font-medium focus:border-primary"
           />
+        </div>
         </div>
       </div>
 

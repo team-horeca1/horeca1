@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useAutoRefresh } from '@/hooks/useAutoRefresh';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Search, Loader2, Eye, CheckCircle2, ChevronRight, ChevronLeft, AlertTriangle, Download, ArrowUpRight } from 'lucide-react';
@@ -71,6 +73,8 @@ export default function VendorOrdersPage() {
     const [activeTab, setActiveTab] = useState<string>(initialStatus);
     const [orders, setOrders] = useState<VendorOrder[]>([]);
     const [loading, setLoading] = useState(true);
+    const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+    const [refreshing, setRefreshing] = useState(false);
     const [cursor, setCursor] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null);
@@ -122,11 +126,13 @@ export default function VendorOrdersPage() {
                     setOrders(json.data.orders);
                     setCursor(json.data.nextCursor);
                     setHasMore(json.data.hasMore);
-                    setSelectedIds([]);
+                    // A silent refresh keeps the team's bulk selection.
+                    if (!opts.silent) setSelectedIds([]);
+                    setUpdatedAt(new Date());
                 }
             })
             .catch(console.error)
-            .finally(() => setLoading(false));
+            .finally(() => { setLoading(false); setRefreshing(false); });
     }, [outletQuery, scopeVersion]);
 
     // Re-fetch when tab changes (immediate)
@@ -174,6 +180,22 @@ export default function VendorOrdersPage() {
         });
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dateFrom, dateTo, paymentStatusFilter, paymentMethodFilter]);
+
+    // Refresh the first page in place. Later pages are left alone.
+    const refreshNow = (manual: boolean) => {
+        if (cursorStack.length > 0 && !manual) return;
+        if (manual) setRefreshing(true);
+        fetchOrders({
+            tab: activeTab,
+            q: searchQuery,
+            from: dateFrom,
+            to: dateTo,
+            payment: paymentStatusFilter,
+            paymentMethod: paymentMethodFilter,
+            silent: true,
+        });
+    };
+    useAutoRefresh(() => refreshNow(false), 30_000);
 
     const handleTabChange = (tab: string) => {
         setActiveTab(tab);
@@ -394,6 +416,7 @@ export default function VendorOrdersPage() {
                     </p>
                 </div>
                 <div className="flex items-center gap-3">
+                    <RefreshButton onClick={() => refreshNow(true)} refreshing={refreshing} updatedAt={updatedAt} />
                     <div className="relative w-full max-w-[260px]">
                         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#AEAEAE]" size={15} />
                         <input
