@@ -27,6 +27,8 @@ import { toast } from 'sonner';
 import { useCart } from '@/context/CartContext';
 import { dal } from '@/lib/dal';
 import { cn } from '@/lib/utils';
+import { payableTotal } from '@/lib/invoiceRounding';
+import { RoundOffLine } from '@/components/ui/RoundOffLine';
 import {
     clearExcludedVendorIds,
     pruneExcludedVendorIds,
@@ -297,7 +299,19 @@ export default function CartPage() {
     const billTaxable = promoPreview ? promoPreview.subtotalTaxable : itemTaxable;
     const billGST = promoPreview ? promoPreview.totalGST : itemGST;
     const billSubtotal = promoPreview ? promoPreview.subtotal : itemTotal;
-    const totalPay = Math.max(0, billSubtotal - promoDiscount);
+    // Amount before rounding, then the whole-rupee amount actually charged.
+    // The server rounds each vendor PO on its own, so with several selected POs
+    // we round per PO (net of that vendor's offer) to match the sum Razorpay charges.
+    const exactTotal = Math.max(0, Math.round((billSubtotal - promoDiscount) * 100) / 100);
+    const totalPay = selectedGroups.length > 1
+        ? selectedGroups.reduce((sum, g) => {
+            const offer = promoPreview
+                ? promoPreview.autoPromos.filter((a) => a.vendorId === g.vendorId).reduce((x, a) => x + a.discount, 0)
+                : 0;
+            return sum + payableTotal(Math.round((g.subtotal - offer) * 100) / 100);
+        }, 0)
+        : payableTotal(exactTotal);
+    const roundOff = Math.round((totalPay - exactTotal) * 100) / 100;
     const billAmountClass = cn(
         'transition-opacity duration-200',
         promoPreviewUpdating && 'opacity-50',
@@ -632,12 +646,15 @@ export default function CartPage() {
                                             <span className={cn('text-[15px] font-bold text-success', billAmountClass)}>−₹{promoDiscount.toFixed(2)}</span>
                                         </div>
                                     )}
+                                    {roundOff !== 0 && (
+                                        <RoundOffLine amount={roundOff} size="lg" className={billAmountClass} />
+                                    )}
                                 </div>
                                 <div className="px-7 pb-6">
                                     <div className="border-t border-dashed border-[#D0D0D0] pt-5">
                                         <div className="flex justify-between items-baseline mb-1">
                                             <span className="text-[18px] font-bold text-[#181725]">Amount to Pay</span>
-                                            <span className={cn('text-[26px] font-black text-primary', billAmountClass)}>₹{totalPay.toFixed(2)}</span>
+                                            <span className={cn('text-[26px] font-black text-primary', billAmountClass)}>₹{totalPay.toFixed(0)}</span>
                                         </div>
                                         <p className="text-[12px] text-primary font-bold">Includes all taxes and fees</p>
                                     </div>
@@ -689,9 +706,12 @@ export default function CartPage() {
                                         <span className={cn('text-[14px] font-bold text-success', billAmountClass)}>−₹{promoDiscount.toFixed(2)}</span>
                                     </div>
                                 )}
+                                {roundOff !== 0 && (
+                                    <RoundOffLine amount={roundOff} size="md" className={billAmountClass} />
+                                )}
                                 <div className="border-t border-dashed border-gray-200 pt-3 flex justify-between items-baseline">
                                     <span className="text-[16px] font-bold text-[#181725]">Total</span>
-                                    <span className={cn('text-[22px] font-black text-primary', billAmountClass)}>₹{totalPay.toFixed(2)}</span>
+                                    <span className={cn('text-[22px] font-black text-primary', billAmountClass)}>₹{totalPay.toFixed(0)}</span>
                                 </div>
                             </div>
                         </div>
@@ -712,7 +732,7 @@ export default function CartPage() {
                     >
                         {isPlacingOrder
                             ? <><Loader2 size={20} className="animate-spin" /> {paymentMethod === 'razorpay' ? 'Opening Payment...' : 'Placing Order...'}</>
-                            : paymentMethod === 'razorpay' ? `Pay ₹${totalPay.toFixed(2)} with Razorpay` : `Confirm & Pay ₹${totalPay.toFixed(2)}`
+                            : paymentMethod === 'razorpay' ? `Pay ₹${totalPay.toFixed(0)} with Razorpay` : `Confirm & Pay ₹${totalPay.toFixed(0)}`
                         }
                     </button>
                 </div>
@@ -1223,10 +1243,13 @@ export default function CartPage() {
 
                             {/* Total */}
                             <div className="px-7 pb-6">
+                                {roundOff !== 0 && (
+                                    <div className="pb-4"><RoundOffLine amount={roundOff} size="lg" className={billAmountClass} /></div>
+                                )}
                                 <div className="border-t border-dashed border-[#D0D0D0] pt-5">
                                     <div className="flex justify-between items-baseline">
                                         <span className="text-[18px] font-bold text-[#181725]">Total</span>
-                                        <span className={cn('text-[24px] font-black text-[#181725]', billAmountClass)}>₹{totalPay.toFixed(2)}</span>
+                                        <span className={cn('text-[24px] font-black text-[#181725]', billAmountClass)}>₹{totalPay.toFixed(0)}</span>
                                     </div>
                                 </div>
                             </div>
@@ -1278,11 +1301,14 @@ export default function CartPage() {
                         />
                     </div>
                     <div className="px-5 pb-5 pt-2">
+                        {roundOff !== 0 && (
+                            <div className="pb-3"><RoundOffLine amount={roundOff} size="md" className={billAmountClass} /></div>
+                        )}
                         <div className="border-t border-dashed border-[#D0D0D0] pt-4">
                             <div className="flex justify-between items-baseline">
                                 <span className="text-[16px] font-bold text-[#181725]">To Pay</span>
                                 <div className="flex flex-col items-end">
-                                    <span className={cn('text-[20px] font-extrabold text-[#181725]', billAmountClass)}>₹ {totalPay.toFixed(2)}</span>
+                                    <span className={cn('text-[20px] font-extrabold text-[#181725]', billAmountClass)}>₹ {totalPay.toFixed(0)}</span>
                                 </div>
                             </div>
                         </div>
