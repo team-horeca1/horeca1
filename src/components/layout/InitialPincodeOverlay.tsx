@@ -27,6 +27,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
     // ─── Pincode State ────────────────────────────────────────────────────
     const [pincode, setPincode] = useState('');
     const [pincodeError, setPincodeError] = useState('');
+    const [unservedPincode, setUnservedPincode] = useState('');
     const [checkingPincode, setCheckingPincode] = useState(false);
 
     useEffect(() => {
@@ -140,7 +141,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                 setIsVisible(false);
                 onComplete(pincode);
             } else {
-                setPincodeError("Sorry, we don't deliver to this pincode yet.");
+                setUnservedPincode(pincode);
             }
         } catch {
             localStorage.setItem('pincode_interacted', 'true');
@@ -150,6 +151,12 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
         } finally {
             setCheckingPincode(false);
         }
+    };
+
+    const handleExplore = () => {
+        try { localStorage.setItem('pincode_interacted', 'true'); } catch { /* ignore */ }
+        setIsVisible(false);
+        onComplete();
     };
 
     const isBusy = isDetectingLocation;
@@ -172,6 +179,29 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                         <p className="text-[13px] text-gray-400">Enter your pincode or use your location</p>
                     </div>
 
+                    {unservedPincode ? (
+                        <div className="text-center">
+                            <h3 className="text-[18px] font-extrabold text-gray-900 leading-tight">Hey, we are so sorry</h3>
+                            <p className="mt-2 text-[14px] text-gray-600 leading-relaxed">
+                                We don&apos;t serve {unservedPincode} yet. You&apos;re welcome to explore the website.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={handleExplore}
+                                className="mt-5 w-full bg-primary hover:bg-primary-dark text-white font-bold py-4 rounded-xl shadow-lg transition-all active:scale-[0.98]"
+                            >
+                                Explore the website
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setUnservedPincode(''); setPincode(''); }}
+                                className="mt-3 w-full text-[13px] font-semibold text-gray-500 hover:text-gray-700 py-2"
+                            >
+                                Try a different pincode
+                            </button>
+                        </div>
+                    ) : (
+                    <>
                     {/* Pincode */}
                     <form onSubmit={handlePincodeSubmit} className="mb-4 space-y-3">
                             <div className={cn(
@@ -219,6 +249,8 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                             {isDetectingLocation ? 'Detecting location...' : 'Use my current location (GPS)'}
                         </span>
                     </button>
+                    </>
+                    )}
                 </div>
             </div>
         </div>
