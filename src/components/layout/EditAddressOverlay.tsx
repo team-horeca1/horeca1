@@ -12,10 +12,9 @@ interface EditAddressOverlayProps {
 }
 
 export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps) {
-    const { updateAddress } = useAddress();
+    const { updateAddress, geocodePincode } = useAddress();
     const [businessName, setBusinessName] = useState('');
     const [fullAddress, setFullAddress] = useState('');
-    const [shortAddress, setShortAddress] = useState('');
     const [flatInfo, setFlatInfo] = useState('');
     const [landmark, setLandmark] = useState('');
     const [pincode, setPincode] = useState('');
@@ -30,7 +29,6 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
         if (!address) return;
         setBusinessName(address.businessName || '');
         setFullAddress(address.fullAddress || '');
-        setShortAddress(address.shortAddress || '');
         setFlatInfo(address.flatInfo || '');
         setLandmark(address.landmark || '');
         setPincode(address.pincode || '');
@@ -41,35 +39,43 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
         setPlaceId(address.placeId);
     }, [address]);
 
+    // City and state follow the typed pincode. The map never sets them.
+    useEffect(() => {
+        if (!/^\d{6}$/.test(pincode)) return;
+        let cancelled = false;
+        void geocodePincode(pincode).then((geo) => {
+            if (cancelled || !geo) return;
+            setCity(geo.city ?? '');
+            setState(geo.state ?? '');
+        });
+        return () => { cancelled = true; };
+    }, [pincode, geocodePincode]);
+
     if (!address) return null;
 
+    // Google only sets the delivery pin. It never writes a name, address, pincode, city or state.
     const handlePick = (place: AddressPickPayload) => {
-        const resolved = place.fullAddress || place.shortAddress;
-        setFullAddress(resolved);
-        setShortAddress(place.shortAddress || resolved);
-        setPincode(place.pincode);
-        setCity(place.city);
-        setState(place.state);
         setLatitude(place.latitude);
         setLongitude(place.longitude);
         setPlaceId(place.placeId);
-        // Google fills address, pincode and map pin only. It never writes a name.
     };
 
-    const canSave = fullAddress.trim().length > 0
-        && !fullAddress.includes('Address pending');
+    const hasPin = latitude !== null && longitude !== null && !(latitude === 0 && longitude === 0);
+    const nameOk = businessName.trim().length >= 2;
+    const pinOk = /^\d{6}$/.test(pincode);
+    const canSave = nameOk && fullAddress.trim().length >= 5 && pinOk && !fullAddress.includes('Address pending');
 
     const handleSave = async () => {
         if (!canSave) {
-            toast.error('Search and pick a real delivery address');
+            toast.error('Add the name, address and a 6-digit pincode');
             return;
         }
         setIsSaving(true);
         try {
             await updateAddress(address.id, {
-                businessName: businessName.trim() || undefined,
+                businessName: businessName.trim(),
                 fullAddress: fullAddress.trim(),
-                shortAddress: shortAddress.trim() || fullAddress.trim().split(',').slice(0, 2).join(', '),
+                shortAddress: fullAddress.trim().split(',').slice(0, 2).join(', '),
                 flatInfo: flatInfo.trim() || undefined,
                 landmark: landmark.trim() || undefined,
                 pincode: pincode.trim() || undefined,
@@ -88,8 +94,6 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
             setIsSaving(false);
         }
     };
-
-    const isPlaceholder = fullAddress.includes('Address pending') || !fullAddress.trim();
 
     return (
         <>
@@ -115,52 +119,21 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
                     </div>
 
                     <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
-                        <AddressAutocomplete
-                            label="Search address"
-                            placeholder="Search area, street, or business name…"
-                            hint="Pick a place from search — this sets the map pin, pincode, city and state."
-                            initialValue={isPlaceholder ? '' : fullAddress}
-                            onPick={handlePick}
-                        />
-
                         <div>
                             <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
-                                Business Name <span className="text-gray-400 normal-case font-normal">(optional)</span>
+                                Address / Restaurant name <span className="text-primary">*</span>
                             </label>
                             <input
                                 type="text"
                                 value={businessName}
                                 onChange={(e) => setBusinessName(e.target.value)}
-                                placeholder="e.g. Malvan Tadka"
+                                placeholder="e.g. Rocky Dhaba, Vashi"
                                 className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[14px] outline-none focus:border-primary transition-colors"
                             />
                         </div>
 
-                        <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 flex items-start gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-primary-light flex items-center justify-center shrink-0">
-                                <MapPin size={16} className="text-primary" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <p className="text-[13px] font-bold text-gray-800 leading-tight">
-                                    {isPlaceholder
-                                        ? 'No location set yet'
-                                        : (shortAddress || fullAddress.split(',').slice(0, 2).join(','))}
-                                </p>
-                                <p className="text-[12px] text-gray-500 mt-0.5 line-clamp-2">
-                                    {isPlaceholder
-                                        ? 'Use search above to pick a delivery location'
-                                        : fullAddress}
-                                </p>
-                                {pincode && !isPlaceholder && (
-                                    <span className="inline-block mt-1.5 text-[11px] font-semibold text-primary bg-primary-light px-2 py-0.5 rounded-full">
-                                        {pincode}{city ? ` · ${city}` : ''}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">Floor / Unit / Building</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">Shop no. / Floor / Building</label>
                             <input
                                 type="text"
                                 value={flatInfo}
@@ -168,6 +141,37 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
                                 placeholder="e.g. Ground Floor, Shop 4"
                                 className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[13px] outline-none focus:border-primary transition-colors"
                             />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                                Address <span className="text-primary">*</span>
+                            </label>
+                            <textarea
+                                value={fullAddress.includes('Address pending') ? '' : fullAddress}
+                                onChange={(e) => setFullAddress(e.target.value)}
+                                rows={2}
+                                placeholder="Street, area, locality"
+                                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[13px] outline-none focus:border-primary transition-colors resize-none"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                                Pincode <span className="text-primary">*</span>
+                            </label>
+                            <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                value={pincode}
+                                onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                placeholder="6-digit PIN"
+                                className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[13px] outline-none focus:border-primary transition-colors tabular-nums"
+                            />
+                            {city && pinOk && (
+                                <p className="mt-1 text-[11px] font-medium text-gray-500">{city}{state ? `, ${state}` : ''}</p>
+                            )}
                         </div>
 
                         <div>
@@ -180,6 +184,24 @@ export function EditAddressOverlay({ address, onClose }: EditAddressOverlayProps
                                 onChange={(e) => setLandmark(e.target.value)}
                                 placeholder="Near main gate / opposite bus stop"
                                 className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[13px] outline-none focus:border-primary transition-colors"
+                            />
+                        </div>
+
+                        <div className="rounded-xl border border-dashed border-gray-300 px-4 py-3 space-y-2">
+                            <div className="flex items-start gap-3">
+                                <MapPin size={17} className="text-primary shrink-0 mt-0.5" />
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-[12px] font-bold text-gray-700">Pin location for delivery (optional)</p>
+                                    <p className="text-[11px] text-gray-500 mt-0.5">
+                                        {hasPin ? 'Pin set. The delivery rider will see it.' : 'No pin yet. Search to help the rider find you. It changes nothing above.'}
+                                    </p>
+                                </div>
+                            </div>
+                            <AddressAutocomplete
+                                label="Search to drop the pin"
+                                placeholder="Search area, street, or business name…"
+                                initialValue=""
+                                onPick={handlePick}
                             />
                         </div>
                     </div>

@@ -27,44 +27,6 @@ const DEFAULT_CENTER = { lat: 19.076, lng: 72.8777 };
 const DETAIL_ZOOM = 16;
 type MapType = 'roadmap' | 'hybrid';
 
-interface AddressPreviewProps {
-    shortAddress: string;
-    fullAddress: string;
-    pincode: string;
-    city: string;
-    isGeocoding: boolean;
-    isLocating: boolean;
-}
-
-function AddressPreview({ shortAddress, fullAddress, pincode, city, isGeocoding, isLocating }: AddressPreviewProps) {
-    const heading = isLocating
-        ? 'Detecting your location...'
-        : isGeocoding
-            ? 'Finding address...'
-            : shortAddress || 'Pin your location on the map →';
-
-    const subtext = isLocating
-        ? 'Allow location access or search for your business above'
-        : fullAddress || 'Drag the map to position the green pin on your address';
-
-    return (
-        <div className="flex items-start gap-3 pt-1">
-            <div className="w-10 h-10 bg-primary-light rounded-xl flex items-center justify-center shrink-0">
-                <MapPin size={17} className="text-primary" />
-            </div>
-            <div className="flex-1 min-w-0">
-                <h3 className="text-[14px] font-bold text-gray-800 leading-tight truncate">{heading}</h3>
-                <p className="text-[12px] text-gray-400 mt-0.5 line-clamp-2">{subtext}</p>
-                {pincode && !isLocating && (
-                    <span className="inline-block mt-1.5 text-[11px] font-semibold text-primary bg-primary-light px-2 py-0.5 rounded-full">
-                        📍 {pincode}{city ? ` · ${city}` : ''}
-                    </span>
-                )}
-            </div>
-        </div>
-    );
-}
-
 interface FormFieldsProps {
     outletName: string;
     setOutletName: (v: string) => void;
@@ -72,44 +34,46 @@ interface FormFieldsProps {
     setFlatInfo: (v: string) => void;
     landmark: string;
     setLandmark: (v: string) => void;
-    shortAddress: string;
-    fullAddress: string;
+    address: string;
+    setAddress: (v: string) => void;
     pincode: string;
     setPincode: (v: string) => void;
     city: string;
-    isGeocoding: boolean;
-    isLocating: boolean;
+    state: string;
+    pinSet: boolean;
+    onClearPin: () => void;
     showFieldErrors: boolean;
 }
 
 function FormFields({
     outletName, setOutletName,
     flatInfo, setFlatInfo, landmark, setLandmark,
-    shortAddress, fullAddress, pincode, setPincode, city, isGeocoding, isLocating,
+    address, setAddress, pincode, setPincode, city, state, pinSet, onClearPin,
     showFieldErrors,
 }: FormFieldsProps) {
     const outletError = showFieldErrors && outletName.trim().length < 2;
     const flatError = showFieldErrors && !flatInfo.trim();
+    const addressError = showFieldErrors && address.trim().length < 5;
     const pinError = showFieldErrors && !/^\d{6}$/.test(pincode);
 
     return (
         <div className="space-y-4">
             <div>
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
-                    Outlet / Branch name <span className="text-primary">*</span>
+                    Address / Restaurant name <span className="text-primary">*</span>
                 </label>
                 <input
                     type="text"
                     value={outletName}
                     onChange={(e) => setOutletName(e.target.value)}
-                    placeholder="e.g. Rockville Vashi Branch"
+                    placeholder="e.g. Rocky Dhaba, Vashi"
                     className={cn(
                         'w-full px-4 py-3 border rounded-xl text-[13px] outline-none focus:border-primary transition-colors',
                         outletError ? 'border-red-400' : 'border-gray-200',
                     )}
                 />
                 {outletError && (
-                    <p className="mt-1 text-[11px] font-medium text-red-600">Outlet name is required</p>
+                    <p className="mt-1 text-[11px] font-medium text-red-600">Name is required</p>
                 )}
             </div>
             <div>
@@ -132,6 +96,24 @@ function FormFields({
             </div>
             <div>
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Address <span className="text-primary">*</span>
+                </label>
+                <textarea
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    rows={2}
+                    placeholder="Street, area, locality"
+                    className={cn(
+                        'w-full px-4 py-3 border rounded-xl text-[13px] outline-none focus:border-primary transition-colors resize-none',
+                        addressError ? 'border-red-400' : 'border-gray-200',
+                    )}
+                />
+                {addressError && (
+                    <p className="mt-1 text-[11px] font-medium text-red-600">Enter the street and area</p>
+                )}
+            </div>
+            <div>
+                <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
                     Pincode <span className="text-primary">*</span>
                 </label>
                 <input
@@ -149,17 +131,10 @@ function FormFields({
                 {pinError && (
                     <p className="mt-1 text-[11px] font-medium text-red-600">Enter a 6-digit pincode</p>
                 )}
+                {city && /^\d{6}$/.test(pincode) && (
+                    <p className="mt-1 text-[11px] font-medium text-gray-500">{city}{state ? `, ${state}` : ''}</p>
+                )}
             </div>
-            {fullAddress && !isLocating && !isGeocoding && (
-                <div>
-                    <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
-                        Street / Area
-                    </label>
-                    <p className="w-full px-4 py-3 border border-gray-100 bg-gray-50 rounded-xl text-[13px] text-gray-600 leading-snug">
-                        {fullAddress}
-                    </p>
-                </div>
-            )}
             <div>
                 <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
                     Landmark <span className="text-gray-400 normal-case font-normal">(optional)</span>
@@ -172,14 +147,22 @@ function FormFields({
                     className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[13px] outline-none focus:border-primary transition-colors"
                 />
             </div>
-            <AddressPreview
-                shortAddress={shortAddress}
-                fullAddress={fullAddress}
-                pincode={pincode}
-                city={city}
-                isGeocoding={isGeocoding}
-                isLocating={isLocating}
-            />
+            <div className="flex items-start gap-3 rounded-xl border border-dashed border-gray-300 px-3 py-2.5">
+                <MapPin size={17} className="text-primary shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                    <p className="text-[12px] font-bold text-gray-700">Pin location for delivery (optional)</p>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                        {pinSet
+                            ? 'Pin set. The delivery rider will see it.'
+                            : 'Search or drag the map to help the rider find you. It changes nothing above.'}
+                    </p>
+                </div>
+                {pinSet && (
+                    <button type="button" onClick={onClearPin} className="text-[11px] font-semibold text-gray-500 hover:text-gray-700 shrink-0">
+                        Clear pin
+                    </button>
+                )}
+            </div>
         </div>
     );
 }
@@ -211,7 +194,7 @@ function BusinessSearchBar({
         )}>
             {overlay && (
                 <p className="mb-1.5 inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
-                    Start here — search your business
+                    Pin your location (optional)
                 </p>
             )}
             <div className={cn(overlay && !hasInteracted && 'animate-pulse rounded-xl')}>
@@ -224,7 +207,7 @@ function BusinessSearchBar({
                 <Search size={17} className={cn('shrink-0', overlay ? 'text-primary' : 'text-gray-400')} />
                 <input
                     type="text"
-                    placeholder="Search your restaurant, hotel, cafe..."
+                    placeholder="Search to drop the pin"
                     className="flex-1 bg-transparent text-[14px] outline-none placeholder:text-gray-400 text-gray-800"
                     value={query}
                     onChange={(e) => {
@@ -292,7 +275,7 @@ export function AddNewAddressOverlay({
     allowSkip = false,
 }: AddNewAddressOverlayProps) {
     const { isLoaded, loadError, google } = useGoogleMaps();
-    const { reverseGeocode } = useAddress();
+    const { geocodePincode } = useAddress();
 
     const mapContainerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<google.maps.Map | null>(null);
@@ -309,8 +292,6 @@ export function AddNewAddressOverlay({
     const [isFetchingDetails, setIsFetchingDetails] = useState(false);
     const [showSearchDropdown, setShowSearchDropdown] = useState(false);
 
-    const [mapAddress, setMapAddress] = useState('');
-    const [mapShortAddress, setMapShortAddress] = useState('');
     const [mapPincode, setMapPincode] = useState('');
     const [mapCity, setMapCity] = useState('');
     const [mapState, setMapState] = useState('');
@@ -326,24 +307,19 @@ export function AddNewAddressOverlay({
     const savingRef = useRef(false);
     const [hasInteracted, setHasInteracted] = useState(false);
     const [showFieldErrors, setShowFieldErrors] = useState(false);
+    const [typedAddress, setTypedAddress] = useState('');
+    const [pinSet, setPinSet] = useState(false);
 
     const { predictions, isSearching, getPlaceDetails, clearPredictions } =
         useGooglePlacesAutocomplete(searchQuery, { countryCode: 'in' });
 
+    // Google only drops the pin. It never writes a name, address, pincode, city or state.
     const applyPlaceDetails = useCallback((details: PlaceDetails) => {
         setSelectedPlace(details);
-        setMapAddress(details.isAreaLevel ? '' : details.fullAddress);
-        setMapShortAddress(details.shortAddress);
-        setMapPincode(details.pincodeReliable ? (details.pincode ?? '') : '');
-        setMapCity(details.city ?? '');
-        setMapState(details.state ?? '');
         setMapPlaceId(details.placeId);
         setMapLatLng({ lat: details.latitude, lng: details.longitude });
+        setPinSet(true);
         allowGeocodeRef.current = true;
-        // Prefill only when the user has not typed a name yet — Google place name is a real pick.
-        if (details.businessName?.trim()) {
-            setOutletName((prev) => (prev.trim() ? prev : details.businessName!.trim()));
-        }
 
         if (mapRef.current) {
             mapRef.current.panTo({ lat: details.latitude, lng: details.longitude });
@@ -370,8 +346,8 @@ export function AddNewAddressOverlay({
         setLandmark('');
         setIsFetchingDetails(false);
         setShowSearchDropdown(false);
-        setMapAddress('');
-        setMapShortAddress('');
+        setTypedAddress('');
+        setPinSet(false);
         setMapPincode('');
         setMapCity('');
         setMapState('');
@@ -518,62 +494,52 @@ export function AddNewAddressOverlay({
             const lng = c.lng();
             setMapLatLng({ lat, lng });
 
-            geocodingRef.current = true;
-            setIsGeocodingPin(true);
-            const geo = await reverseGeocode(lat, lng);
-            if (geo) {
-                setMapAddress(geo.fullAddress || '');
-                setMapShortAddress(geo.shortAddress || '');
-                setMapPincode(geo.pincode || '');
-                setMapCity(geo.city || '');
-                setMapState(geo.state || '');
-                setMapPlaceId(geo.placeId || '');
-                setSelectedPlace(null);
-            }
-            setIsGeocodingPin(false);
-            geocodingRef.current = false;
+            setMapPlaceId('');
+            setSelectedPlace(null);
+            setPinSet(true);
         });
 
         if (initialLat && initialLng) {
-            (async () => {
-                setIsGeocodingPin(true);
-                const geo = await reverseGeocode(initialLat, initialLng);
-                if (geo) {
-                    setMapAddress(geo.fullAddress || '');
-                    setMapShortAddress(geo.shortAddress || '');
-                    setMapPincode(geo.pincode || '');
-                    setMapCity(geo.city || '');
-                    setMapState(geo.state || '');
-                    setMapPlaceId(geo.placeId || '');
-                }
-                setIsGeocodingPin(false);
-            })();
+            setPinSet(true);
         } else {
             setIsLocatingGps(true);
             if (!navigator.geolocation) {
-                allowGeocodeRef.current = true;
                 setIsLocatingGps(false);
                 return;
             }
+            // Opening the form only centres the map. The pin counts as set once the customer moves it.
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
-                    allowGeocodeRef.current = true;
                     map.panTo({ lat: pos.coords.latitude, lng: pos.coords.longitude });
                     map.setZoom(DETAIL_ZOOM);
                     setIsLocatingGps(false);
                 },
                 () => {
-                    allowGeocodeRef.current = true;
                     setIsLocatingGps(false);
                 },
                 { enableHighAccuracy: true, timeout: 8000 }
             );
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, isLoaded, google, initialLat, initialLng]);
 
+    // City and state follow the typed pincode. The map never sets them.
+    useEffect(() => {
+        if (!/^\d{6}$/.test(mapPincode)) {
+            Promise.resolve().then(() => { setMapCity(''); setMapState(''); });
+            return;
+        }
+        let cancelled = false;
+        void geocodePincode(mapPincode).then((geo) => {
+            if (cancelled) return;
+            setMapCity(geo?.city ?? '');
+            setMapState(geo?.state ?? '');
+        });
+        return () => { cancelled = true; };
+    }, [mapPincode, geocodePincode]);
+
     const handleSave = useCallback(async () => {
-        if (!mapAddress || savingRef.current) return;
+        const addressText = typedAddress.trim();
+        if (addressText.length < 5 || savingRef.current) return;
         const trimmedOutlet = outletName.trim();
         if (trimmedOutlet.length < 2) return;
         savingRef.current = true;
@@ -582,14 +548,15 @@ export function AddNewAddressOverlay({
             await onSave({
                 label: 'Business',
                 businessName: trimmedOutlet,
-                fullAddress: mapAddress,
-                shortAddress: mapShortAddress || mapAddress.split(',').slice(0, 2).join(', '),
-                latitude: mapLatLng.lat,
-                longitude: mapLatLng.lng,
+                fullAddress: [addressText, mapCity, mapState, mapPincode].filter(Boolean).join(', '),
+                shortAddress: addressText.split(',').slice(0, 2).join(', '),
+                // 0,0 means no pin was set. The delivery team sees "no pin" for these.
+                latitude: pinSet ? mapLatLng.lat : 0,
+                longitude: pinSet ? mapLatLng.lng : 0,
                 pincode: mapPincode,
                 city: mapCity,
                 state: mapState,
-                placeId: mapPlaceId || selectedPlace?.placeId,
+                placeId: pinSet ? (mapPlaceId || selectedPlace?.placeId) : undefined,
                 flatInfo: flatInfo || undefined,
                 landmark: landmark || undefined,
                 isDefault: false,
@@ -598,12 +565,11 @@ export function AddNewAddressOverlay({
             savingRef.current = false;
             setSaving(false);
         }
-    }, [mapAddress, mapShortAddress, mapLatLng, mapPincode, mapCity, mapState, mapPlaceId, selectedPlace, flatInfo, landmark, outletName, onSave]);
+    }, [typedAddress, pinSet, mapLatLng, mapPincode, mapCity, mapState, mapPlaceId, selectedPlace, flatInfo, landmark, outletName, onSave]);
 
     const pinOk = /^\d{6}$/.test(mapPincode);
-    const isAreaLevel = !!selectedPlace?.isAreaLevel;
     const outletOk = outletName.trim().length >= 2;
-    const canSave = !!mapAddress && outletOk && !!flatInfo.trim() && pinOk && !isAreaLevel && !isGeocodingPin && !isLocatingGps && !saving;
+    const canSave = outletOk && !!flatInfo.trim() && typedAddress.trim().length >= 5 && pinOk && !saving;
 
     const trySave = () => {
         if (!canSave) {
@@ -613,8 +579,8 @@ export function AddNewAddressOverlay({
         void handleSave();
     };
 
-    const saveHint = !canSave && !isGeocodingPin && !isLocatingGps && !saving
-        ? 'Add outlet name, shop/unit number, and a 6-digit pincode to continue'
+    const saveHint = !canSave && !saving
+        ? 'Add the name, shop or unit number, address and a 6-digit pincode to continue'
         : null;
 
     const formProps: FormFieldsProps = {
@@ -624,13 +590,14 @@ export function AddNewAddressOverlay({
         setFlatInfo,
         landmark,
         setLandmark,
-        shortAddress: mapShortAddress,
-        fullAddress: mapAddress,
+        address: typedAddress,
+        setAddress: setTypedAddress,
         pincode: mapPincode,
         setPincode: setMapPincode,
         city: mapCity,
-        isGeocoding: isGeocodingPin,
-        isLocating: isLocatingGps,
+        state: mapState,
+        pinSet,
+        onClearPin: () => { setPinSet(false); setMapPlaceId(''); setSelectedPlace(null); },
         showFieldErrors,
     };
 
@@ -690,7 +657,7 @@ export function AddNewAddressOverlay({
                             <button
                                 type="button"
                                 onClick={trySave}
-                                disabled={isGeocodingPin || isLocatingGps || saving}
+                                disabled={saving}
                                 className={cn(
                                     'w-full text-white font-bold py-4 rounded-xl shadow-lg active:scale-[0.98] transition-all text-[15px]',
                                     canSave ? 'bg-primary hover:bg-primary-dark' : 'bg-gray-200 text-gray-400',
@@ -707,7 +674,7 @@ export function AddNewAddressOverlay({
                                                     : 'Finding address...'}
                                         </span>
                                     )
-                                    : 'Confirm This Location'}
+                                    : 'Save address'}
                             </button>
                             {saveHint && (
                                 <p className="mt-2 text-center text-[12px] font-medium text-gray-500">{saveHint}</p>
@@ -797,7 +764,7 @@ export function AddNewAddressOverlay({
                             </div>
                         )}
 
-                        {isLoaded && !isGeocodingPin && !mapAddress && !isDragging && !isLocatingGps && (
+                        {isLoaded && !pinSet && !isDragging && !isLocatingGps && (
                             <div className="absolute bottom-16 left-1/2 -translate-x-1/2 bg-gray-800/80 text-white text-[11px] font-semibold px-3 py-1.5 rounded-full z-[500] whitespace-nowrap pointer-events-none">
                                 Drag map to move pin
                             </div>
@@ -812,7 +779,7 @@ export function AddNewAddressOverlay({
                             <button
                                 type="button"
                                 onClick={trySave}
-                                disabled={isGeocodingPin || isLocatingGps || saving}
+                                disabled={saving}
                                 className={cn(
                                     'w-full mt-4 text-white font-bold py-4 rounded-xl shadow-lg active:scale-[0.98] transition-all text-[15px]',
                                     canSave ? 'bg-primary hover:bg-primary-dark' : 'bg-gray-200 text-gray-400',
@@ -829,7 +796,7 @@ export function AddNewAddressOverlay({
                                                     : 'Finding address...'}
                                         </span>
                                     )
-                                    : 'Confirm This Location'}
+                                    : 'Save address'}
                             </button>
                             {saveHint && (
                                 <p className="mt-2 text-center text-[12px] font-medium text-gray-500">{saveHint}</p>
