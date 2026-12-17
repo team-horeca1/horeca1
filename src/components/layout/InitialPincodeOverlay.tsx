@@ -181,8 +181,8 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                     {/* Pincode */}
                     <form onSubmit={handlePincodeSubmit} className="mb-4 space-y-3">
                             <div className={cn(
-                                'flex items-center gap-3 px-4 py-3 border-2 rounded-xl transition-all',
-                                pincodeError ? 'border-red-400 bg-red-50/30' : 'border-gray-200 focus-within:border-primary'
+                                'flex items-center gap-3 px-4 py-3 border-[1.5px] rounded-xl bg-white transition-all',
+                                pincodeError ? 'border-red-400 bg-red-50/30' : 'border-[#7A8450] focus-within:border-[#1F5F6B] focus-within:ring-2 focus-within:ring-[#1F5F6B]/20'
                             )}>
                                 <Search size={18} className={cn('shrink-0', pincodeError ? 'text-red-400' : 'text-primary')} />
                                 <input
@@ -191,7 +191,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                                     value={pincode}
                                     onChange={(e) => { setPincode(e.target.value.replace(/\D/g, '')); setPincodeError(''); }}
                                     placeholder="Enter 6-digit pincode"
-                                    className="flex-1 bg-transparent text-[15px] font-medium outline-none placeholder:text-gray-400"
+                                    className="flex-1 bg-transparent text-[15px] font-medium outline-none placeholder:text-[#9AA3C2]"
                                     maxLength={6}
                                     autoFocus
                                 />
@@ -216,7 +216,7 @@ export function InitialPincodeOverlay({ onComplete }: InitialPincodeOverlayProps
                     <button
                         onClick={handleUseGPS}
                         disabled={isBusy}
-                        className="w-full flex items-center gap-3 px-4 py-3 border border-gray-200 rounded-xl hover:border-primary/30 hover:bg-primary-light/30 transition-all disabled:opacity-60 mb-4"
+                        className="w-full flex items-center gap-3 px-4 py-3 border-[1.5px] border-[#7A8450] rounded-xl hover:border-[#1F5F6B] hover:bg-primary-light/30 transition-all disabled:opacity-60 mb-4"
                     >
                         {isDetectingLocation
                             ? <Loader2 size={18} className="animate-spin text-primary shrink-0" />
