@@ -199,7 +199,8 @@ function MovCell({ area, supplierMov, onSave }: { area: ServiceArea; supplierMov
       setDraft(current);
       return;
     }
-    onSave({ minOrderValue: n });
+    // Same as the default: store blank, so the row keeps following the default if it changes.
+    onSave({ minOrderValue: n === supplierMov ? null : n });
   };
   return (
     <input
@@ -302,7 +303,7 @@ export function DeliveryPlanSection({
     if (bulk.before !== null) patch.cutoffDaysBefore = bulk.before;
     if (bulk.rider !== 'keep') patch.thirdPartyDeliveryAvailable = bulk.rider === 'on';
     if (bulk.movReset) patch.minOrderValue = null;
-    else if (bulk.mov.trim() !== '' && Number.isFinite(Number(bulk.mov)) && Number(bulk.mov) >= 0) patch.minOrderValue = Number(bulk.mov);
+    else if (bulk.mov.trim() !== '' && Number.isFinite(Number(bulk.mov)) && Number(bulk.mov) >= 0) patch.minOrderValue = Number(bulk.mov) === supplierMov ? null : Number(bulk.mov);
     if (Object.keys(patch).length === 0) {
       toast.error('Choose at least one change to apply');
       return;
@@ -518,6 +519,7 @@ export function DeliveryPlanSection({
                 </tbody>
               </table>
             </div>
+            <p className="mt-3 text-[11px] text-[#667085]">Blank Min order boxes follow the Default MOV below. Type an amount only where a pincode needs a different one.</p>
           </section>
         </>
       )}
