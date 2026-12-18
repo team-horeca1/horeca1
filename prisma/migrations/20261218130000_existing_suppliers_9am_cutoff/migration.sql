@@ -3,14 +3,24 @@
 -- 9:00 AM on that day". Pincodes, delivery days and MOV are not touched.
 --
 -- Safety:
---  1. The old cut-off values are copied to service_areas_cutoff_backup_20261218 first.
+--  1. The old cut-off values are copied to service_area_cutoff_backups first.
 --  2. The update runs only when at least one of the two exempt suppliers is found by name,
 --     so a name mismatch can never apply the change to the suppliers that must keep theirs.
 --  3. Vendors added after this migration are not affected.
 
-CREATE TABLE IF NOT EXISTS "service_areas_cutoff_backup_20261218" AS
-  SELECT "id", "vendor_id", "pincode", "cutoff_time", "cutoff_days_before", now() AS "backed_up_at"
-  FROM "service_areas";
+CREATE TABLE "service_area_cutoff_backups" (
+    "id" UUID NOT NULL,
+    "vendor_id" UUID NOT NULL,
+    "pincode" VARCHAR(10) NOT NULL,
+    "cutoff_time" VARCHAR(10) NOT NULL,
+    "cutoff_days_before" INTEGER NOT NULL,
+    "backed_up_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "service_area_cutoff_backups_pkey" PRIMARY KEY ("id")
+);
+
+INSERT INTO "service_area_cutoff_backups" ("id", "vendor_id", "pincode", "cutoff_time", "cutoff_days_before")
+  SELECT "id", "vendor_id", "pincode", "cutoff_time", "cutoff_days_before" FROM "service_areas";
 
 DO $$
 DECLARE
