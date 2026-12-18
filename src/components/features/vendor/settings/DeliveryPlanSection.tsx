@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import type { ServiceArea } from './types';
+import { movToStore } from '@/modules/delivery/movInput';
 import type { DeliveryMessageTemplates } from '@/lib/deliveryMessageTemplates';
 import {
   buildDeliveryPreview,
@@ -190,17 +191,16 @@ function MovCell({ area, supplierMov, onSave }: { area: ServiceArea; supplierMov
   const current = area.minOrderValue === null || area.minOrderValue === undefined ? '' : String(Number(area.minOrderValue));
   const [draft, setDraft] = useState(current);
   const commit = () => {
-    const t = draft.trim();
-    if (t === current) return;
-    if (t === '') return onSave({ minOrderValue: null });
-    const n = Number(t);
-    if (!Number.isFinite(n) || n < 0) {
+    // Unchanged, unless the row holds an explicit amount equal to the default (it should become blank).
+    if (draft.trim() === current && (current === '' || Number(current) !== supplierMov)) return;
+    const v = movToStore(draft, supplierMov);
+    if (v === undefined) {
       toast.error('Enter a minimum order amount of 0 or more');
       setDraft(current);
       return;
     }
-    // Same as the default: store blank, so the row keeps following the default if it changes.
-    onSave({ minOrderValue: n === supplierMov ? null : n });
+    // Same as the default is stored blank, so the row keeps following the default.
+    onSave({ minOrderValue: v });
   };
   return (
     <input
@@ -303,7 +303,7 @@ export function DeliveryPlanSection({
     if (bulk.before !== null) patch.cutoffDaysBefore = bulk.before;
     if (bulk.rider !== 'keep') patch.thirdPartyDeliveryAvailable = bulk.rider === 'on';
     if (bulk.movReset) patch.minOrderValue = null;
-    else if (bulk.mov.trim() !== '' && Number.isFinite(Number(bulk.mov)) && Number(bulk.mov) >= 0) patch.minOrderValue = Number(bulk.mov) === supplierMov ? null : Number(bulk.mov);
+    else if (bulk.mov.trim() !== '' && movToStore(bulk.mov, supplierMov) !== undefined) patch.minOrderValue = movToStore(bulk.mov, supplierMov);
     if (Object.keys(patch).length === 0) {
       toast.error('Choose at least one change to apply');
       return;
