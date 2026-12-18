@@ -27,6 +27,7 @@ const putSchema = z.object({
 export const GET = vendorOnly(async (req: NextRequest, ctx) => {
   try {
     const outletCtx = await resolveVendorOutletContext(ctx, req);
+    requirePermission(ctx, 'settings.view');
     const vendor = await prisma.vendor.findUnique({
       where: { id: outletCtx.vendorId },
       select: { deliveryDefaults: true },

@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { vendorOnly } from '@/middleware/rbac';
 import { errorResponse } from '@/middleware/errorHandler';
+import { requirePermission } from '@/lib/permissions/engine';
 import {
   listCities,
   listPincodes,
@@ -14,8 +15,9 @@ import {
   searchPincodes,
 } from '@/modules/delivery/pincodeDirectory';
 
-export const GET = vendorOnly(async (req: NextRequest) => {
+export const GET = vendorOnly(async (req: NextRequest, ctx) => {
   try {
+    requirePermission(ctx, 'settings.view');
     const sp = req.nextUrl.searchParams;
     const q = sp.get('q');
     const state = sp.get('state');
