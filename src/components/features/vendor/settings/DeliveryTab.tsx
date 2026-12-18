@@ -33,6 +33,8 @@ export interface DeliveryTabProps {
   savingPlan: boolean;
   /** Called after the picker adds pincodes or defaults overwrite existing rows. */
   onAreasChanged: (areas: ServiceArea[]) => void;
+  /** Saves the supplier default MOV straight away (no Save bar). */
+  onSaveDefaultMov: (value: number) => Promise<void>;
   saving: boolean;
   saved: boolean;
   onSave: () => void;
@@ -49,6 +51,7 @@ export function DeliveryTab(props: DeliveryTabProps) {
     deliverThroughPublicHolidays, setDeliverThroughPublicHolidays,
     onPatchDeliveryPlanArea, onBulkApplyDeliveryDays, savingPlan,
     onAreasChanged,
+    onSaveDefaultMov,
     saving, saved, onSave,
   } = props;
 
@@ -98,9 +101,21 @@ export function DeliveryTab(props: DeliveryTabProps) {
         <h2 className="text-[16px] font-bold text-[#181725] mb-4">Ordering defaults</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Minimum order value (₹)</label>
-            <input type="number" min={0} value={minOrderValue} onChange={(e) => setMinOrderValue(e.target.value)} className="w-full h-[44px] border border-[#EEEEEE] rounded-[10px] px-4 text-[14px] outline-none focus:border-primary/40" />
-            <p className="mt-1 text-[11px] text-[#667085]">Applies to every pincode unless you set a different amount in the table above.</p>
+            <label htmlFor="default-mov" className="block text-[13px] font-bold text-[#181725] mb-1.5">Default MOV (₹)</label>
+            <input
+              id="default-mov"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={minOrderValue}
+              onChange={(e) => setMinOrderValue(e.target.value.replace(/[^0-9]/g, ''))}
+              onBlur={() => { void onSaveDefaultMov(Number(minOrderValue) || 0); }}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              className="w-full h-[44px] border border-[#EEEEEE] rounded-[10px] px-4 text-[14px] outline-none focus:border-primary/40"
+            />
+            <p className="mt-1 text-[11px] text-[#667085]">
+              Minimum order value for every pincode whose Min order box above is blank. A pincode with its own amount uses that instead. Saves automatically.
+            </p>
           </div>
           <div>
             <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Delivery fee (₹)</label>
