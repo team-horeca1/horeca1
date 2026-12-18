@@ -27,8 +27,7 @@ const SERVICE_AREA_SELECT = {
   deliversSun: true,
   cutoffTime: true,
   thirdPartyDeliveryAvailable: true,
-  sameDayAvailable: true,
-  sameDayCutoffTime: true,
+  cutoffDaysBefore: true,
 } as const;
 
 const addSchema = z.object({
@@ -62,8 +61,7 @@ const bulkAddSchema = z.object({
       deliversSun: z.boolean(),
       cutoffTime: cutoffSchema,
       thirdPartyDeliveryAvailable: z.boolean(),
-      sameDayAvailable: z.boolean().nullable(),
-      sameDayCutoffTime: cutoffSchema.nullable(),
+      cutoffDaysBefore: z.number().int().min(0).max(2),
     })
     .optional(),
 });
@@ -83,8 +81,7 @@ const updateSchema = z.object({
   deliversSun: z.boolean().optional(),
   cutoffTime: cutoffSchema.optional(),
   thirdPartyDeliveryAvailable: z.boolean().optional(),
-  sameDayAvailable: z.boolean().nullable().optional(),
-  sameDayCutoffTime: cutoffSchema.nullable().optional(),
+  cutoffDaysBefore: z.number().int().min(0).max(2).optional(),
 }).refine((d) => d.id || (d.ids && d.ids.length > 0), {
   message: 'Provide id or ids',
 });
@@ -154,8 +151,7 @@ export const POST = vendorOnly(async (req: NextRequest, ctx) => {
             deliversSun: base.deliversSun,
             cutoffTime: base.cutoffTime,
             thirdPartyDeliveryAvailable: bulk.plan?.thirdPartyDeliveryAvailable ?? false,
-            sameDayAvailable: bulk.plan?.sameDayAvailable ?? null,
-            sameDayCutoffTime: bulk.plan?.sameDayCutoffTime ?? null,
+            cutoffDaysBefore: bulk.plan?.cutoffDaysBefore ?? 0,
           })),
           skipDuplicates: true,
         });
@@ -249,8 +245,7 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
         ...(body.thirdPartyDeliveryAvailable !== undefined && {
           thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
         }),
-        ...(body.sameDayAvailable !== undefined && { sameDayAvailable: body.sameDayAvailable }),
-        ...(body.sameDayCutoffTime !== undefined && { sameDayCutoffTime: body.sameDayCutoffTime }),
+        ...(body.cutoffDaysBefore !== undefined && { cutoffDaysBefore: body.cutoffDaysBefore }),
         ...(body.isActive !== undefined && { isActive: body.isActive }),
       };
       if (Object.keys(bulkData).length === 0) {
@@ -292,8 +287,7 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
         ...(body.thirdPartyDeliveryAvailable !== undefined && {
           thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
         }),
-        ...(body.sameDayAvailable !== undefined && { sameDayAvailable: body.sameDayAvailable }),
-        ...(body.sameDayCutoffTime !== undefined && { sameDayCutoffTime: body.sameDayCutoffTime }),
+        ...(body.cutoffDaysBefore !== undefined && { cutoffDaysBefore: body.cutoffDaysBefore }),
       },
       select: SERVICE_AREA_SELECT,
     });

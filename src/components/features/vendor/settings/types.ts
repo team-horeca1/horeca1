@@ -14,8 +14,8 @@ export interface ServiceArea {
   deliversSun?: boolean;
   cutoffTime?: string;
   thirdPartyDeliveryAvailable?: boolean;
-  sameDayAvailable?: boolean | null;
-  sameDayCutoffTime?: string | null;
+  /** 0 = same day, 1 = day before, 2 = two days before the delivery day. */
+  cutoffDaysBefore?: number;
 }
 
 export interface DeliverySlot {

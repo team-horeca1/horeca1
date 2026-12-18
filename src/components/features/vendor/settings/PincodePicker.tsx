@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import type { ServiceArea } from './types';
 import { DayChip } from './DeliveryPlanSection';
 import { DELIVERY_DAY_FULL, DELIVERY_DAY_SHORT } from '@/lib/deliveryPlanMessage';
-import { DAY_KEYS, type DeliveryDefaults } from '@/modules/delivery/deliveryDefaults';
+import { DAY_KEYS, FALLBACK_DEFAULTS, type DeliveryDefaults } from '@/modules/delivery/deliveryDefaults';
 
 type Entry = { pincode: string; localities: string[] };
 type ServeMode = 'deliver' | 'third_party' | 'both';
@@ -25,12 +25,10 @@ async function getJson<T>(url: string): Promise<T> {
  */
 export function PincodePicker({
   existing,
-  defaults,
   outletId,
   onAdded,
 }: {
   existing: ServiceArea[];
-  defaults: DeliveryDefaults;
   outletId: string | null;
   onAdded: (areas: ServiceArea[], added: number, skipped: number) => void;
 }) {
@@ -42,10 +40,12 @@ export function PincodePicker({
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [days, setDays] = useState(defaults.days);
-  const [cutoff, setCutoff] = useState(defaults.cutoffTime);
+  const [defaults, setDefaults] = useState<DeliveryDefaults>(FALLBACK_DEFAULTS);
+  const [days, setDays] = useState(FALLBACK_DEFAULTS.days);
+  const [cutoff, setCutoff] = useState(FALLBACK_DEFAULTS.cutoffTime);
+  const [daysBefore, setDaysBefore] = useState(FALLBACK_DEFAULTS.cutoffDaysBefore);
+  const [manual, setManual] = useState('');
   const [mode, setMode] = useState<ServeMode>('deliver');
-  const [sameDay, setSameDay] = useState(defaults.sameDay);
   const [saving, setSaving] = useState(false);
 
   const have = useMemo(() => new Set(existing.map((a) => a.pincode)), [existing]);
@@ -57,10 +57,17 @@ export function PincodePicker({
   }, []);
 
   useEffect(() => {
-    setDays(defaults.days);
-    setCutoff(defaults.cutoffTime);
-    setSameDay(defaults.sameDay);
-  }, [defaults]);
+    fetch('/api/v1/vendor/settings/delivery-defaults')
+      .then((r) => r.json())
+      .then((j: { success: boolean; data: DeliveryDefaults | null }) => {
+        if (!j.success || !j.data) return;
+        setDefaults(j.data);
+        setDays(j.data.days);
+        setCutoff(j.data.cutoffTime);
+        setDaysBefore(j.data.cutoffDaysBefore);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const pickState = async (s: string) => {
     setState(s);
@@ -143,8 +150,7 @@ export function PincodePicker({
             deliversSun: effectiveDays.sun,
             cutoffTime: cutoff,
             thirdPartyDeliveryAvailable: mode !== 'deliver',
-            sameDayAvailable: mode === 'third_party' ? false : sameDay === defaults.sameDay ? null : sameDay,
-            sameDayCutoffTime: null,
+            cutoffDaysBefore: daysBefore,
           },
         }),
       });
@@ -256,13 +262,14 @@ export function PincodePicker({
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[12px]">
                 <label className="flex items-center gap-2">
-                  Order by
+                  Orders close at
                   <input type="time" value={cutoff} onChange={(e) => setCutoff(e.target.value || '16:00')} className={select} />
                 </label>
-                <label className="flex items-center gap-2">
-                  <input type="checkbox" checked={sameDay} onChange={(e) => setSameDay(e.target.checked)} />
-                  Same-day delivery
-                </label>
+                <select aria-label="Cut-off day" value={daysBefore} onChange={(e) => setDaysBefore(Number(e.target.value))} className={select}>
+                  <option value={0}>on the delivery day</option>
+                  <option value={1}>the day before</option>
+                  <option value={2}>2 days before</option>
+                </select>
               </div>
             </>
           )}

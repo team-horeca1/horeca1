@@ -11,15 +11,14 @@ export type DeliveryPlanSchedule = {
   deliversFri: boolean;
   deliversSat: boolean;
   deliversSun: boolean;
-  cutoffTime: string; // HH:MM
+  /** Orders for a delivery day close at this time (HH:MM). */
+  cutoffTime: string;
   /**
-   * Same-day delivery. undefined or true keeps the original behaviour (an order placed
-   * before the cut-off on a delivery day is delivered that day). false means the earliest
-   * delivery is tomorrow, or the day after when the order lands after the cut-off.
+   * Which day the cut-off falls on, counted back from the delivery day.
+   * 0 = the delivery day itself (same-day delivery), 1 = the day before, 2 = two days before.
+   * undefined or null behaves as 0, which is how plans worked before this field existed.
    */
-  sameDay?: boolean | null;
-  /** Order-by time for same-day delivery (HH:MM). Falls back to cutoffTime. */
-  sameDayCutoffTime?: string | null;
+  cutoffDaysBefore?: number | null;
 };
 
 export type ComputeNextDeliveryDateInput = {
@@ -82,13 +81,18 @@ function asHolidaySet(
   return holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
 }
 
+export type DeliveryQuote = {
+  /** Delivery calendar date (local midnight). */
+  date: Date;
+  /** Moment the order window for that delivery date closes. */
+  cutoffAt: Date;
+};
+
 /**
- * Given a Delivery Plan row + order timestamp, return the next valid delivery
- * calendar date (local midnight Date), or null if none within the search cap.
+ * One rule: delivery day D accepts orders until (D minus cutoffDaysBefore days) at cutoffTime.
+ * Returns the earliest ticked, non-holiday day whose window is still open, plus when it closes.
  */
-export function computeNextDeliveryDate(
-  input: ComputeNextDeliveryDateInput,
-): Date | null {
+export function computeDeliveryQuote(input: ComputeNextDeliveryDateInput): DeliveryQuote | null {
   const { plan, orderAt, deliverThroughPublicHolidays } = input;
   if (!plan) return null;
 
@@ -105,30 +109,30 @@ export function computeNextDeliveryDate(
     plan.deliversSun;
   if (!anyDay) return null;
 
-  const orderMinutes = orderAt.getHours() * 60 + orderAt.getMinutes();
+  const daysBefore = Math.min(Math.max(plan.cutoffDaysBefore ?? 0, 0), 7);
   const cutoffMinutes = parseCutoffMinutes(plan.cutoffTime);
-  let cursor = startOfLocalDay(orderAt);
-  if (plan.sameDay === false) {
-    cursor = addDays(cursor, orderMinutes > cutoffMinutes ? 2 : 1);
-  } else {
-    const sameDayMinutes = plan.sameDayCutoffTime
-      ? parseCutoffMinutes(plan.sameDayCutoffTime)
-      : cutoffMinutes;
-    if (orderMinutes > sameDayMinutes) {
-      cursor = addDays(cursor, 1);
-    }
-  }
+  const orderMinuteMs = Math.floor(orderAt.getTime() / 60000) * 60000;
+  const today = startOfLocalDay(orderAt);
 
   for (let i = 0; i < maxDays; i++) {
-    const candidate = addDays(cursor, i);
+    const candidate = addDays(today, i);
     const flag = DAY_FLAGS[candidate.getDay()];
     if (!plan[flag]) continue;
 
     const ymd = toLocalYmd(candidate);
     if (!deliverThroughPublicHolidays && holidays.has(ymd)) continue;
 
-    return candidate;
+    const cutoffAt = addDays(candidate, -daysBefore);
+    cutoffAt.setHours(Math.floor(cutoffMinutes / 60), cutoffMinutes % 60, 0, 0);
+    if (orderMinuteMs > cutoffAt.getTime()) continue;
+
+    return { date: candidate, cutoffAt };
   }
 
   return null;
+}
+
+/** Next valid delivery calendar date (local midnight Date), or null within the search cap. */
+export function computeNextDeliveryDate(input: ComputeNextDeliveryDateInput): Date | null {
+  return computeDeliveryQuote(input)?.date ?? null;
 }
