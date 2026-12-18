@@ -1,5 +1,6 @@
 'use client';
 
+import DeliveryTemplatesCard from '@/components/features/admin/DeliveryTemplatesCard';
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -479,6 +480,7 @@ function AdminSettingsInner() {
               </button>
             </div>
           </div>
+          <DeliveryTemplatesCard />
         </div>
       )}
 
