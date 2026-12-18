@@ -363,7 +363,9 @@ model ServiceArea {
   deliversSun                   Boolean  @default(false) @map("delivers_sun")
   cutoffTime                    String   @default("16:00") @map("cutoff_time") @db.VarChar(10)
   thirdPartyDeliveryAvailable   Boolean  @default(false) @map("third_party_delivery_available")
-  // Same-day delivery for this pincode. Null = inherit the supplier default.
+  // 0 = orders for a delivery day close on that day, 1 = the day before, 2 = two days before.
+  cutoffDaysBefore              Int      @default(0) @map("cutoff_days_before")
+  // Retired: replaced by cutoffDaysBefore. Kept until a later clean-up migration.
   sameDayAvailable              Boolean? @map("same_day_available")
   sameDayCutoffTime             String?  @map("same_day_cutoff_time") @db.VarChar(10)
 

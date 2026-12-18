@@ -1,5 +1,5 @@
 // GET /api/v1/vendor/settings/delivery-defaults — supplier delivery defaults
-// PUT /api/v1/vendor/settings/delivery-defaults — save them (and optionally apply to all pincodes)
+// PUT /api/v1/vendor/settings/delivery-defaults — save them (starting values for new pincodes only)
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -18,10 +18,7 @@ const putSchema = z.object({
     fri: z.boolean(), sat: z.boolean(), sun: z.boolean(),
   }),
   cutoffTime: hhmm,
-  sameDay: z.boolean(),
-  sameDayCutoffTime: hhmm.nullable(),
-  /** Overwrite days and cut-off on every existing pincode row too. Default false. */
-  applyToAllPincodes: z.boolean().optional(),
+  cutoffDaysBefore: z.number().int().min(0).max(2),
 });
 
 export const GET = vendorOnly(async (req: NextRequest, ctx) => {
@@ -42,33 +39,14 @@ export const PUT = vendorOnly(async (req: NextRequest, ctx) => {
   try {
     const outletCtx = await resolveVendorOutletContext(ctx, req);
     requirePermission(ctx, 'settings.edit');
-    const { applyToAllPincodes, ...defaults } = putSchema.parse(await req.json());
+    const defaults = putSchema.parse(await req.json());
 
     await prisma.vendor.update({
       where: { id: outletCtx.vendorId },
       data: { deliveryDefaults: defaults },
     });
 
-    let updated = 0;
-    if (applyToAllPincodes) {
-      const res = await prisma.serviceArea.updateMany({
-        where: { vendorId: outletCtx.vendorId },
-        data: {
-          deliversMon: defaults.days.mon,
-          deliversTue: defaults.days.tue,
-          deliversWed: defaults.days.wed,
-          deliversThu: defaults.days.thu,
-          deliversFri: defaults.days.fri,
-          deliversSat: defaults.days.sat,
-          deliversSun: defaults.days.sun,
-          cutoffTime: defaults.cutoffTime,
-          sameDayAvailable: null,
-          sameDayCutoffTime: null,
-        },
-      });
-      updated = res.count;
-    }
-    return NextResponse.json({ success: true, data: { defaults, updatedPincodes: updated } });
+    return NextResponse.json({ success: true, data: { defaults } });
   } catch (error) {
     return errorResponse(error);
   }

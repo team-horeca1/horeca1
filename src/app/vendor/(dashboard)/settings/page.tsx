@@ -293,24 +293,13 @@ function VendorSettingsContent() {
     }
   };
 
-  const handleBulkApplyDeliveryDays = async (
-    ids: string[],
-    days: {
-      deliversMon: boolean;
-      deliversTue: boolean;
-      deliversWed: boolean;
-      deliversThu: boolean;
-      deliversFri: boolean;
-      deliversSat: boolean;
-      deliversSun: boolean;
-    },
-  ) => {
+  const handleBulkApplyDeliveryDays = async (ids: string[], patch: Partial<ServiceArea>) => {
     try {
       setSavingPlan(true);
       const res = await fetch('/api/v1/vendor/settings/service-areas', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, ...days }),
+        body: JSON.stringify({ ids, ...patch }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || 'Bulk apply failed');
@@ -324,7 +313,7 @@ function VendorSettingsContent() {
             }
           : prev,
       );
-      toast.success(`Applied days to ${ids.length} pincode${ids.length === 1 ? '' : 's'}`);
+      toast.success(`Updated ${ids.length} pincode${ids.length === 1 ? '' : 's'}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Bulk apply failed');
       throw err;
@@ -453,7 +442,6 @@ function VendorSettingsContent() {
                 return { ...prev, serviceAreas: [...kept, ...areas] };
               })
             }
-            onReloadAreas={() => window.location.reload()}
             {...saveProps}
           />
         )}
