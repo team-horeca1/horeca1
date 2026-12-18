@@ -244,6 +244,22 @@ function VendorSettingsContent() {
     }
   };
 
+  /** Default MOV autosaves on its own, like the pincode rows, without sending the whole form. */
+  const handleSaveDefaultMov = async (value: number) => {
+    try {
+      const res = await fetch('/api/v1/vendor/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minOrderValue: value }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error?.message || 'Save failed');
+      toast.success('Default MOV saved');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Save failed');
+    }
+  };
+
   const handleAddArea = async () => {
     if (!newPincode.trim()) return;
     try {
@@ -425,6 +441,7 @@ function VendorSettingsContent() {
             newPincode={newPincode} setNewPincode={setNewPincode}
             addingArea={addingArea} onAddArea={handleAddArea}
             onToggleArea={handleToggleArea} onDeleteArea={handleDeleteArea}
+            onSaveDefaultMov={handleSaveDefaultMov}
             minOrderValue={minOrderValue} setMinOrderValue={setMinOrderValue}
             deliveryFeeVal={deliveryFeeVal} setDeliveryFeeVal={setDeliveryFeeVal}
             freeDeliveryAbove={freeDeliveryAbove} setFreeDeliveryAbove={setFreeDeliveryAbove}
