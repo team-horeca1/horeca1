@@ -16,6 +16,8 @@ export interface ServiceArea {
   thirdPartyDeliveryAvailable?: boolean;
   /** 0 = same day, 1 = day before, 2 = two days before the delivery day. */
   cutoffDaysBefore?: number;
+  /** Per-pincode MOV in rupees, null or undefined when the pincode follows the supplier MOV. */
+  minOrderValue?: number | string | null;
 }
 
 export interface DeliverySlot {

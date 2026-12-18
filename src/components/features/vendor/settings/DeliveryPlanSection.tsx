@@ -28,6 +28,8 @@ export interface DeliveryPlanSectionProps {
   onToggleArea: (area: ServiceArea) => void;
   onDeleteArea: (area: ServiceArea) => void;
   savingPlan: boolean;
+  /** Supplier-wide minimum order value, shown as the default in each pincode's MOV box. */
+  supplierMov: number;
   /** The "Add pincodes" picker, rendered above the table. */
   addSlot?: ReactNode;
 }
@@ -182,6 +184,37 @@ function CutoffCell({ area, onSave }: { area: ServiceArea; onSave: (patch: Parti
   );
 }
 
+function MovCell({ area, supplierMov, onSave }: { area: ServiceArea; supplierMov: number; onSave: (patch: Partial<ServiceArea>) => void }) {
+  const current = area.minOrderValue === null || area.minOrderValue === undefined ? '' : String(Number(area.minOrderValue));
+  const [draft, setDraft] = useState(current);
+  const commit = () => {
+    const t = draft.trim();
+    if (t === current) return;
+    if (t === '') return onSave({ minOrderValue: null });
+    const n = Number(t);
+    if (!Number.isFinite(n) || n < 0) {
+      toast.error('Enter a minimum order amount of 0 or more');
+      setDraft(current);
+      return;
+    }
+    onSave({ minOrderValue: n });
+  };
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={0}
+      aria-label={`Minimum order value for ${area.pincode}`}
+      placeholder={`${supplierMov} (supplier)`}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      className={cn(inputCls, 'w-[7rem] tabular-nums', current === '' && 'text-[#98A2B3]')}
+    />
+  );
+}
+
 export function DeliveryPlanSection({
   areas,
   selfPickupOffered,
@@ -193,6 +226,7 @@ export function DeliveryPlanSection({
   onToggleArea,
   onDeleteArea,
   savingPlan,
+  supplierMov,
   addSlot,
 }: DeliveryPlanSectionProps) {
   const confirm = useConfirm();
@@ -202,10 +236,16 @@ export function DeliveryPlanSection({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [viewing, setViewing] = useState<ServiceArea | null>(null);
   const [editing, setEditing] = useState<ServiceArea | null>(null);
-  const [bulk, setBulk] = useState<{ days: DeliveryPlanDays | null; cutoffTime: string; before: number | null; rider: 'keep' | 'on' | 'off' }>({
-    days: null, cutoffTime: '', before: null, rider: 'keep',
+  const [bulk, setBulk] = useState<{ days: DeliveryPlanDays | null; cutoffTime: string; before: number | null; rider: 'keep' | 'on' | 'off'; mov: string; movReset: boolean }>({
+    days: null, cutoffTime: '', before: null, rider: 'keep', mov: '', movReset: false,
   });
   const [bulkOpen, setBulkOpen] = useState(false);
+
+  const dupCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of areas) m.set(a.pincode, (m.get(a.pincode) ?? 0) + 1);
+    return m;
+  }, [areas]);
 
   const cities = useMemo(() => [...new Set(areas.map((a) => a.cityLabel).filter((c): c is string => !!c))].sort(), [areas]);
 
@@ -248,6 +288,8 @@ export function DeliveryPlanSection({
     if (/^\d{2}:\d{2}$/.test(bulk.cutoffTime)) patch.cutoffTime = bulk.cutoffTime;
     if (bulk.before !== null) patch.cutoffDaysBefore = bulk.before;
     if (bulk.rider !== 'keep') patch.thirdPartyDeliveryAvailable = bulk.rider === 'on';
+    if (bulk.movReset) patch.minOrderValue = null;
+    else if (bulk.mov.trim() !== '' && Number.isFinite(Number(bulk.mov)) && Number(bulk.mov) >= 0) patch.minOrderValue = Number(bulk.mov);
     if (Object.keys(patch).length === 0) {
       toast.error('Choose at least one change to apply');
       return;
@@ -261,7 +303,7 @@ export function DeliveryPlanSection({
     if (!ok) return;
     try {
       await onBulkPatch(ids, patch);
-      setBulk({ days: null, cutoffTime: '', before: null, rider: 'keep' });
+      setBulk({ days: null, cutoffTime: '', before: null, rider: 'keep', mov: '', movReset: false });
       setBulkOpen(false);
       setSelected(new Set());
     } catch {
@@ -383,6 +425,15 @@ export function DeliveryPlanSection({
                         <option value="off">Rider option: off</option>
                       </select>
                     </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                      <label className="flex items-center gap-2">Min order ₹
+                        <input type="number" min={0} value={bulk.mov} disabled={bulk.movReset} onChange={(e) => setBulk((b) => ({ ...b, mov: e.target.value }))} placeholder="leave" className={cn(inputCls, 'w-24')} />
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input type="checkbox" checked={bulk.movReset} onChange={(e) => setBulk((b) => ({ ...b, movReset: e.target.checked }))} />
+                        Use supplier min order ({supplierMov})
+                      </label>
+                    </div>
                     <button type="button" onClick={applyBulk} disabled={savingPlan} className="h-9 px-4 rounded-lg bg-primary text-white text-[13px] font-bold disabled:opacity-60">
                       Apply to {selected.size}
                     </button>
@@ -392,7 +443,7 @@ export function DeliveryPlanSection({
             )}
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[46rem] text-[13px]">
+              <table className="w-full min-w-[52rem] text-[13px]">
                 <thead>
                   <tr className="text-left text-[11px] uppercase tracking-wide text-[#667085]">
                     <th className="w-8 py-2">
@@ -401,6 +452,7 @@ export function DeliveryPlanSection({
                     <th className="py-2 pr-3">Pincode</th>
                     <th className="py-2 pr-3">Delivery days</th>
                     <th className="py-2 pr-3">Order by</th>
+                    <th className="py-2 pr-3">Min order (₹)</th>
                     <th className="py-2 pr-3">Rider</th>
                     <th className="py-2 text-right">Message</th>
                   </tr>
@@ -415,6 +467,9 @@ export function DeliveryPlanSection({
                           <p className="font-bold tabular-nums">{a.pincode}</p>
                           <p className="text-[11px] text-[#667085]">{[a.cityLabel, a.areaLabel].filter(Boolean).join(' · ')}</p>
                           {a.isActive === false && <p className="text-[11px] font-bold text-[#B42318]">Paused</p>}
+                          {(dupCount.get(a.pincode) ?? 0) > 1 && (
+                            <p className="text-[11px] font-bold text-[#B54708]" title="This pincode is listed more than once. Customers get the first row, so remove the extra one.">Duplicate pincode</p>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3">
                           <div className="flex gap-1">
@@ -424,6 +479,7 @@ export function DeliveryPlanSection({
                           </div>
                         </td>
                         <td className="py-2.5 pr-3"><CutoffCell key={`${a.id}-${a.cutoffTime}`} area={a} onSave={(p) => save(a, p)} /></td>
+                        <td className="py-2.5 pr-3"><MovCell key={`${a.id}-${a.minOrderValue ?? ''}`} area={a} supplierMov={supplierMov} onSave={(p) => save(a, p)} /></td>
                         <td className="py-2.5 pr-3">
                           <button
                             type="button"
@@ -444,7 +500,7 @@ export function DeliveryPlanSection({
                     );
                   })}
                   {shown.length === 0 && (
-                    <tr><td colSpan={6} className="py-6 text-center text-[12px] text-[#667085]">{areas.length === 0 ? 'No pincodes yet. Use Add pincodes above.' : 'No pincodes match.'}</td></tr>
+                    <tr><td colSpan={7} className="py-6 text-center text-[12px] text-[#667085]">{areas.length === 0 ? 'No pincodes yet. Use Add pincodes above.' : 'No pincodes match.'}</td></tr>
                   )}
                 </tbody>
               </table>

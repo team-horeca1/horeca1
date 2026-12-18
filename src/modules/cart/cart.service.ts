@@ -1,3 +1,4 @@
+import { effectiveMov, loadPincodeMovByVendor } from '@/modules/delivery/effectiveMov';
 import { prisma } from '@/lib/prisma';
 import { productBrandMappingsInclude } from '@/lib/brandAuthorizedDistributor';
 import { Errors } from '@/middleware/errorHandler';
@@ -427,11 +428,15 @@ export class CartService {
       vendorMap.set(item.vendorId, group);
     }
 
-    const vendorGroups = Array.from(vendorMap.values()).map((g) => ({
-      vendor: g.vendor,
+    const pincodeMov = await loadPincodeMovByVendor([...vendorMap.keys()], deliveryPincode);
+    const vendorGroups = Array.from(vendorMap.values()).map((g) => {
+      const mov = effectiveMov(Number(g.vendor.minOrderValue), pincodeMov.get(g.vendor.id));
+      return { g, mov };
+    }).map(({ g, mov }) => ({
+      vendor: { ...g.vendor, minOrderValue: mov },
       items: g.items,
       subtotal: g.subtotal,
-      meetsMov: g.subtotal >= Number(g.vendor.minOrderValue),
+      meetsMov: g.subtotal >= mov,
       promoSummary: this.buildPromoSummary(g.vendor.id, g.items, g.bxgyResults),
     }));
 

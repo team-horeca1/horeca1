@@ -18,8 +18,8 @@ export interface DeliveryTabProps {
   onAddArea: () => void;
   onToggleArea: (area: ServiceArea) => void;
   onDeleteArea: (area: ServiceArea) => void;
-  defaultMOQ: string;
-  setDefaultMOQ: (v: string) => void;
+  minOrderValue: string;
+  setMinOrderValue: (v: string) => void;
   deliveryFeeVal: string;
   setDeliveryFeeVal: (v: string) => void;
   freeDeliveryAbove: string;
@@ -43,7 +43,7 @@ export function DeliveryTab(props: DeliveryTabProps) {
     multiWarehouseEnabled, configOutlets, configOutletId, setConfigOutletId,
     scopedServiceAreas,
     onToggleArea, onDeleteArea,
-    defaultMOQ, setDefaultMOQ,
+    minOrderValue, setMinOrderValue,
     deliveryFeeVal, setDeliveryFeeVal, freeDeliveryAbove, setFreeDeliveryAbove,
     selfPickupOffered, setSelfPickupOffered,
     deliverThroughPublicHolidays, setDeliverThroughPublicHolidays,
@@ -84,6 +84,7 @@ export function DeliveryTab(props: DeliveryTabProps) {
         onToggleArea={onToggleArea}
         onDeleteArea={onDeleteArea}
         savingPlan={savingPlan}
+        supplierMov={Number(minOrderValue) || 0}
         addSlot={
           <PincodePicker
             existing={scopedServiceAreas}
@@ -97,8 +98,9 @@ export function DeliveryTab(props: DeliveryTabProps) {
         <h2 className="text-[16px] font-bold text-[#181725] mb-4">Ordering defaults</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Default MOQ</label>
-            <input type="number" min={1} value={defaultMOQ} onChange={(e) => setDefaultMOQ(e.target.value)} className="w-full h-[44px] border border-[#EEEEEE] rounded-[10px] px-4 text-[14px] outline-none focus:border-primary/40" />
+            <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Minimum order value (₹)</label>
+            <input type="number" min={0} value={minOrderValue} onChange={(e) => setMinOrderValue(e.target.value)} className="w-full h-[44px] border border-[#EEEEEE] rounded-[10px] px-4 text-[14px] outline-none focus:border-primary/40" />
+            <p className="mt-1 text-[11px] text-[#667085]">Applies to every pincode unless you set a different amount in the table above.</p>
           </div>
           <div>
             <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Delivery fee (₹)</label>
