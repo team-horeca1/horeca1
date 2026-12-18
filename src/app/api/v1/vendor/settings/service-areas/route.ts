@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { vendorOnly } from '@/middleware/rbac';
 import { Errors, errorResponse } from '@/middleware/errorHandler';
 import { resolveVendorOutletContext } from '@/lib/resolveVendorOutletContext';
@@ -118,6 +119,35 @@ async function getPlatformDeliveryDefaults() {
   };
 }
 
+type Tx = Prisma.TransactionClient;
+
+/** Serialises pincode adds for one supplier, so check-then-insert cannot race. */
+async function lockVendorPincodes(tx: Tx, vendorId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'service_areas:' + vendorId}))`;
+}
+
+/**
+ * Pincodes this supplier already serves from this store. Rows saved without a store
+ * (outlet_id NULL) count too, because Postgres treats NULLs as distinct in the unique
+ * key and would otherwise let a second copy in.
+ */
+async function existingPincodes(
+  tx: Tx,
+  vendorId: string,
+  outletId: string | null | undefined,
+  pincodes: string[],
+): Promise<Set<string>> {
+  const rows = await tx.serviceArea.findMany({
+    where: {
+      vendorId,
+      pincode: { in: pincodes },
+      OR: outletId ? [{ outletId }, { outletId: null }] : [{ outletId: null }, { outletId: { not: null } }],
+    },
+    select: { pincode: true },
+  });
+  return new Set(rows.map((r) => r.pincode));
+}
+
 // POST — add new service area pincode (prefill Delivery Plan defaults + city/area suggestion)
 export const POST = vendorOnly(async (req: NextRequest, ctx) => {
   try {
@@ -129,35 +159,39 @@ export const POST = vendorOnly(async (req: NextRequest, ctx) => {
       const bulk = bulkAddSchema.parse(body);
       const outletId = bulk.outletId ?? outletCtx.outletId;
       const unique = [...new Map(bulk.pincodes.map((p) => [p.pincode, p])).values()];
-      const present = await prisma.serviceArea.findMany({
-        where: { vendorId: outletCtx.vendorId, outletId, pincode: { in: unique.map((p) => p.pincode) } },
-        select: { pincode: true },
-      });
-      const have = new Set(present.map((r) => r.pincode));
-      const fresh = unique.filter((p) => !have.has(p.pincode));
       const base = bulk.plan ?? (await getPlatformDeliveryDefaults());
+      // Duplicate guard: check and insert in one locked transaction so a double click
+      // or two tabs cannot race each other into a second row for the same pincode.
+      const fresh = await prisma.$transaction(async (tx) => {
+        await lockVendorPincodes(tx, outletCtx.vendorId);
+        const have = await existingPincodes(tx, outletCtx.vendorId, outletId, unique.map((p) => p.pincode));
+        const toAdd = unique.filter((p) => !have.has(p.pincode));
+        if (toAdd.length > 0) {
+          await tx.serviceArea.createMany({
+            data: toAdd.map((p) => ({
+              vendorId: outletCtx.vendorId,
+              outletId,
+              pincode: p.pincode,
+              isActive: true,
+              cityLabel: p.cityLabel ?? null,
+              areaLabel: p.areaLabel ?? null,
+              deliversMon: base.deliversMon,
+              deliversTue: base.deliversTue,
+              deliversWed: base.deliversWed,
+              deliversThu: base.deliversThu,
+              deliversFri: base.deliversFri,
+              deliversSat: base.deliversSat,
+              deliversSun: base.deliversSun,
+              cutoffTime: base.cutoffTime,
+              thirdPartyDeliveryAvailable: bulk.plan?.thirdPartyDeliveryAvailable ?? false,
+              cutoffDaysBefore: bulk.plan?.cutoffDaysBefore ?? 0,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        return toAdd;
+      });
       if (fresh.length > 0) {
-        await prisma.serviceArea.createMany({
-          data: fresh.map((p) => ({
-            vendorId: outletCtx.vendorId,
-            outletId,
-            pincode: p.pincode,
-            isActive: true,
-            cityLabel: p.cityLabel ?? null,
-            areaLabel: p.areaLabel ?? null,
-            deliversMon: base.deliversMon,
-            deliversTue: base.deliversTue,
-            deliversWed: base.deliversWed,
-            deliversThu: base.deliversThu,
-            deliversFri: base.deliversFri,
-            deliversSat: base.deliversSat,
-            deliversSun: base.deliversSun,
-            cutoffTime: base.cutoffTime,
-            thirdPartyDeliveryAvailable: bulk.plan?.thirdPartyDeliveryAvailable ?? false,
-            cutoffDaysBefore: bulk.plan?.cutoffDaysBefore ?? 0,
-          })),
-          skipDuplicates: true,
-        });
         const vendor = await prisma.vendor.findUnique({
           where: { id: outletCtx.vendorId },
           select: { setupProgress: true },
@@ -181,30 +215,28 @@ export const POST = vendorOnly(async (req: NextRequest, ctx) => {
     const { pincode } = addSchema.parse(body);
     const trimmed = pincode.trim();
 
-    const existing = await prisma.serviceArea.findFirst({
-      where: {
-        vendorId: outletCtx.vendorId,
-        pincode: trimmed,
-        outletId: outletCtx.outletId,
-      },
-    });
-    if (existing) throw Errors.conflict('Service area with this pincode already exists on this Online Store');
-
     const defaults = await getPlatformDeliveryDefaults();
     const suggestion = lookupPincode(trimmed);
 
-    const area = await prisma.serviceArea.create({
-      data: {
-        vendorId: outletCtx.vendorId,
-        outletId: outletCtx.outletId,
-        pincode: trimmed,
-        isActive: true,
-        cityLabel: suggestion?.city ?? null,
-        areaLabel: suggestion?.area ?? null,
-        ...defaults,
-        thirdPartyDeliveryAvailable: false,
-      },
-      select: SERVICE_AREA_SELECT,
+    const area = await prisma.$transaction(async (tx) => {
+      await lockVendorPincodes(tx, outletCtx.vendorId);
+      const have = await existingPincodes(tx, outletCtx.vendorId, outletCtx.outletId, [trimmed]);
+      if (have.has(trimmed)) {
+        throw Errors.conflict('This pincode is already in your list. Edit its row instead of adding it again.');
+      }
+      return tx.serviceArea.create({
+        data: {
+          vendorId: outletCtx.vendorId,
+          outletId: outletCtx.outletId,
+          pincode: trimmed,
+          isActive: true,
+          cityLabel: suggestion?.city ?? null,
+          areaLabel: suggestion?.area ?? null,
+          ...defaults,
+          thirdPartyDeliveryAvailable: false,
+        },
+        select: SERVICE_AREA_SELECT,
+      });
     });
 
     const vendor = await prisma.vendor.findUnique({

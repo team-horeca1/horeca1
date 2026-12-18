@@ -4006,6 +4006,8 @@ model PlatformSetting {
   defaultDeliversSat    Boolean  @default(false) @map("default_delivers_sat")
   defaultDeliversSun    Boolean  @default(false) @map("default_delivers_sun")
   defaultCutoffTime     String   @default("16:00") @map("default_cutoff_time") @db.VarChar(10)
+  // Admin-edited customer delivery wording. Missing keys fall back to code defaults.
+  deliveryMessageTemplates Json? @map("delivery_message_templates")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
