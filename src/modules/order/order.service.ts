@@ -1,4 +1,5 @@
 import { payableTotal } from '@/lib/invoiceRounding';
+import { effectiveMov, loadPincodeMovByVendor } from '@/modules/delivery/effectiveMov';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { Prisma, type OrderStatus } from '@prisma/client';
@@ -542,8 +543,12 @@ export class OrderService {
           }
         }
 
-        if (!isDraft && subtotal < Number(vendor.minOrderValue)) {
-          throw Errors.belowMOV(storeDisplayName(vendor), Number(vendor.minOrderValue), subtotal);
+        if (!isDraft) {
+          const mov = effectiveMov(
+            Number(vendor.minOrderValue),
+            (await loadPincodeMovByVendor([vendor.id], deliveryGeo?.pincode ?? outlet.pincode)).get(vendor.id),
+          );
+          if (subtotal < mov) throw Errors.belowMOV(storeDisplayName(vendor), mov, subtotal);
         }
 
         // 4a. Pick the best active vendor promotion (pct_discount or flat_discount)
@@ -1141,8 +1146,13 @@ export class OrderService {
 
       const vendor = await tx.vendor.findUnique({ where: { id: order.vendorId } });
       if (!vendor) throw Errors.notFound('Vendor');
-      if (Number(order.subtotal) < Number(vendor.minOrderValue)) {
-        throw Errors.belowMOV(storeDisplayName(vendor), Number(vendor.minOrderValue), Number(order.subtotal));
+      const confirmPin = (order.deliveryAddressSnapshot as { pincode?: string } | null)?.pincode ?? null;
+      const confirmMov = effectiveMov(
+        Number(vendor.minOrderValue),
+        (await loadPincodeMovByVendor([vendor.id], confirmPin)).get(vendor.id),
+      );
+      if (Number(order.subtotal) < confirmMov) {
+        throw Errors.belowMOV(storeDisplayName(vendor), confirmMov, Number(order.subtotal));
       }
 
       // Same CRM block gate as createOrder — a draft saved before the vendor
@@ -1476,7 +1486,12 @@ export class OrderService {
         reserveNew.push({ productId: newProduct.id, quantity: item.quantity });
       }
 
-      if (subtotal < Number(newVendor.minOrderValue)) throw Errors.belowMOV(storeDisplayName(newVendor), Number(newVendor.minOrderValue), subtotal);
+      const subPin = (order.deliveryAddressSnapshot as { pincode?: string } | null)?.pincode ?? null;
+      const subMov = effectiveMov(
+        Number(newVendor.minOrderValue),
+        (await loadPincodeMovByVendor([newVendor.id], subPin)).get(newVendor.id),
+      );
+      if (subtotal < subMov) throw Errors.belowMOV(storeDisplayName(newVendor), subMov, subtotal);
 
       const fulfillOutlet = await this.orderFulfillmentOutletId(order, tx);
       const newFulfillOutlet = await this.fulfillmentRouter.resolveFulfillmentOutlet({

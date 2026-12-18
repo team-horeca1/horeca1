@@ -377,6 +377,8 @@ model ServiceArea {
   thirdPartyDeliveryAvailable   Boolean  @default(false) @map("third_party_delivery_available")
   // 0 = orders for a delivery day close on that day, 1 = the day before, 2 = two days before.
   cutoffDaysBefore              Int      @default(0) @map("cutoff_days_before")
+  // Per-pincode minimum order value. Null = use the supplier's minimum order value.
+  minOrderValue                 Decimal? @map("min_order_value") @db.Decimal(10, 2)
   // Retired: replaced by cutoffDaysBefore. Kept until a later clean-up migration.
   sameDayAvailable              Boolean? @map("same_day_available")
   sameDayCutoffTime             String?  @map("same_day_cutoff_time") @db.VarChar(10)

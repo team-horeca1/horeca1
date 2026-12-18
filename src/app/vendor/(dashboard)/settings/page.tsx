@@ -425,7 +425,7 @@ function VendorSettingsContent() {
             newPincode={newPincode} setNewPincode={setNewPincode}
             addingArea={addingArea} onAddArea={handleAddArea}
             onToggleArea={handleToggleArea} onDeleteArea={handleDeleteArea}
-            defaultMOQ={defaultMOQ} setDefaultMOQ={setDefaultMOQ}
+            minOrderValue={minOrderValue} setMinOrderValue={setMinOrderValue}
             deliveryFeeVal={deliveryFeeVal} setDeliveryFeeVal={setDeliveryFeeVal}
             freeDeliveryAbove={freeDeliveryAbove} setFreeDeliveryAbove={setFreeDeliveryAbove}
             selfPickupOffered={selfPickupOffered} setSelfPickupOffered={setSelfPickupOffered}

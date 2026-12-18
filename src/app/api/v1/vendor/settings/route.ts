@@ -91,6 +91,7 @@ export const GET = vendorOnly(async (req: NextRequest, ctx) => {
             cutoffTime: true,
             thirdPartyDeliveryAvailable: true,
             cutoffDaysBefore: true,
+            minOrderValue: true,
           },
         },
         deliverySlots: {
