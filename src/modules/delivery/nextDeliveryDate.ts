@@ -12,6 +12,14 @@ export type DeliveryPlanSchedule = {
   deliversSat: boolean;
   deliversSun: boolean;
   cutoffTime: string; // HH:MM
+  /**
+   * Same-day delivery. undefined or true keeps the original behaviour (an order placed
+   * before the cut-off on a delivery day is delivered that day). false means the earliest
+   * delivery is tomorrow, or the day after when the order lands after the cut-off.
+   */
+  sameDay?: boolean | null;
+  /** Order-by time for same-day delivery (HH:MM). Falls back to cutoffTime. */
+  sameDayCutoffTime?: string | null;
 };
 
 export type ComputeNextDeliveryDateInput = {
@@ -100,8 +108,15 @@ export function computeNextDeliveryDate(
   const orderMinutes = orderAt.getHours() * 60 + orderAt.getMinutes();
   const cutoffMinutes = parseCutoffMinutes(plan.cutoffTime);
   let cursor = startOfLocalDay(orderAt);
-  if (orderMinutes > cutoffMinutes) {
-    cursor = addDays(cursor, 1);
+  if (plan.sameDay === false) {
+    cursor = addDays(cursor, orderMinutes > cutoffMinutes ? 2 : 1);
+  } else {
+    const sameDayMinutes = plan.sameDayCutoffTime
+      ? parseCutoffMinutes(plan.sameDayCutoffTime)
+      : cutoffMinutes;
+    if (orderMinutes > sameDayMinutes) {
+      cursor = addDays(cursor, 1);
+    }
   }
 
   for (let i = 0; i < maxDays; i++) {

@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, Errors } from '@/middleware/errorHandler';
+import { parseDeliveryDefaults, resolveSameDay } from '@/modules/delivery/deliveryDefaults';
 import {
   computeNextDeliveryDate,
   toLocalYmd,
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
           id: true,
           selfPickupOffered: true,
           deliverThroughPublicHolidays: true,
+          deliveryDefaults: true,
         },
       }),
       prisma.serviceArea.findFirst({
@@ -43,6 +45,8 @@ export async function GET(req: NextRequest) {
           deliversSat: true,
           deliversSun: true,
           cutoffTime: true,
+          sameDayAvailable: true,
+          sameDayCutoffTime: true,
           thirdPartyDeliveryAvailable: true,
         },
       }),
@@ -78,7 +82,7 @@ export async function GET(req: NextRequest) {
 
     if (area && hasSupplierDays) {
       const next = computeNextDeliveryDate({
-        plan: area,
+        plan: { ...area, ...resolveSameDay(area, parseDeliveryDefaults(vendor.deliveryDefaults)) },
         orderAt,
         deliverThroughPublicHolidays: vendor.deliverThroughPublicHolidays,
         holidayDates,

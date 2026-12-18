@@ -14,6 +14,8 @@ export interface ServiceArea {
   deliversSun?: boolean;
   cutoffTime?: string;
   thirdPartyDeliveryAvailable?: boolean;
+  sameDayAvailable?: boolean | null;
+  sameDayCutoffTime?: string | null;
 }
 
 export interface DeliverySlot {

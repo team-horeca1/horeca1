@@ -116,7 +116,7 @@ function ToggleSwitch({
   );
 }
 
-function DayChip({
+export function DayChip({
   label,
   fullLabel,
   selected,
@@ -153,15 +153,21 @@ function PreviewCard({
   thirdParty,
   days,
   cutoff,
+  sameDay,
+  sameDayCutoff,
 }: {
   thirdParty: boolean;
   days: DeliveryPlanDays;
   cutoff: string;
+  sameDay?: boolean;
+  sameDayCutoff?: string | null;
 }) {
   const preview = buildDeliveryPreview({
     thirdPartyDeliveryAvailable: thirdParty,
     days,
     cutoffTime: cutoff,
+    sameDay,
+    sameDayCutoffTime: sameDayCutoff,
   });
   return (
     <div
@@ -278,6 +284,8 @@ export function DeliveryPlanSection({
       areaLabel: area.areaLabel ?? '',
       cutoffTime: area.cutoffTime || PLATFORM_DEFAULT_CUTOFF,
       thirdPartyDeliveryAvailable: !!area.thirdPartyDeliveryAvailable,
+      sameDayAvailable: area.sameDayAvailable ?? null,
+      sameDayCutoffTime: area.sameDayCutoffTime ?? null,
       ...daysFromArea(area),
     });
   };
@@ -785,6 +793,44 @@ export function DeliveryPlanSection({
                 </p>
               </div>
 
+              <div className="rounded-[12px] border border-[#EEEEEE] px-3.5 py-3 space-y-2">
+                <label htmlFor="edit-sameday" className="block text-[13px] font-bold text-[#181725]">
+                  Same-day delivery
+                </label>
+                <select
+                  id="edit-sameday"
+                  value={editDraft.sameDayAvailable === null || editDraft.sameDayAvailable === undefined ? 'inherit' : editDraft.sameDayAvailable ? 'on' : 'off'}
+                  onChange={(e) =>
+                    setEditDraft((prev) =>
+                      prev
+                        ? { ...prev, sameDayAvailable: e.target.value === 'inherit' ? null : e.target.value === 'on' }
+                        : prev,
+                    )
+                  }
+                  className="w-full h-11 rounded-[10px] border border-[#EEEEEE] bg-[#F8F9FB] px-3 text-[14px] outline-none focus:border-[#6B1D2E]/40 focus:bg-white"
+                >
+                  <option value="inherit">Use my supplier default</option>
+                  <option value="on">Yes, same-day for this pincode</option>
+                  <option value="off">No, next delivery day only</option>
+                </select>
+                {editDraft.sameDayAvailable ? (
+                  <div>
+                    <label htmlFor="edit-sameday-cutoff" className="block text-[12px] font-bold text-[#181725] mb-1">
+                      Order by (same-day)
+                    </label>
+                    <input
+                      id="edit-sameday-cutoff"
+                      type="time"
+                      value={editDraft.sameDayCutoffTime || editDraft.cutoffTime || PLATFORM_DEFAULT_CUTOFF}
+                      onChange={(e) =>
+                        setEditDraft((prev) => (prev ? { ...prev, sameDayCutoffTime: e.target.value || null } : prev))
+                      }
+                      className="w-full h-11 rounded-[10px] border border-[#EEEEEE] bg-[#F8F9FB] px-3 text-[14px] outline-none focus:border-[#6B1D2E]/40 focus:bg-white"
+                    />
+                  </div>
+                ) : null}
+              </div>
+
               <div className="flex items-center justify-between gap-3 rounded-[12px] border border-[#EEEEEE] px-3.5 py-3">
                 <div>
                   <p className="text-[13px] font-bold text-[#181725]">3rd-Party Delivery</p>
@@ -856,6 +902,8 @@ export function DeliveryPlanSection({
                   ...editDraft,
                 } as ServiceArea)}
                 cutoff={editDraft.cutoffTime || PLATFORM_DEFAULT_CUTOFF}
+                sameDay={editDraft.sameDayAvailable ?? undefined}
+                sameDayCutoff={editDraft.sameDayCutoffTime}
               />
             </div>
 

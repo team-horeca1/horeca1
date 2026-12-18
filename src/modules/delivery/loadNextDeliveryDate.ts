@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { parseDeliveryDefaults, resolveSameDay } from './deliveryDefaults';
 import {
   computeNextDeliveryDate,
   toLocalYmd,
@@ -33,11 +34,13 @@ export async function loadNextDeliveryDate(opts: {
         deliversSat: true,
         deliversSun: true,
         cutoffTime: true,
+        sameDayAvailable: true,
+        sameDayCutoffTime: true,
       },
     }),
     prisma.vendor.findUnique({
       where: { id: opts.vendorId },
-      select: { deliverThroughPublicHolidays: true },
+      select: { deliverThroughPublicHolidays: true, deliveryDefaults: true },
     }),
     prisma.platformHoliday.findMany({
       where: {
@@ -63,6 +66,7 @@ export async function loadNextDeliveryDate(opts: {
     deliversSat: area.deliversSat,
     deliversSun: area.deliversSun,
     cutoffTime: area.cutoffTime,
+    ...resolveSameDay(area, parseDeliveryDefaults(vendor?.deliveryDefaults)),
   };
 
   const result = computeNextDeliveryDate({
