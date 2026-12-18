@@ -461,6 +461,15 @@ function VendorSettingsContent() {
             onPatchDeliveryPlanArea={handlePatchDeliveryPlanArea}
             onBulkApplyDeliveryDays={handleBulkApplyDeliveryDays}
             savingPlan={savingPlan}
+            onAreasChanged={(areas) =>
+              setSettings((prev) => {
+                if (!prev) return prev;
+                const incoming = new Map(areas.map((a) => [a.id, a]));
+                const kept = prev.serviceAreas.filter((a) => !incoming.has(a.id));
+                return { ...prev, serviceAreas: [...kept, ...areas] };
+              })
+            }
+            onReloadAreas={() => window.location.reload()}
             {...saveProps}
           />
         )}
