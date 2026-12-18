@@ -27,6 +27,8 @@ const SERVICE_AREA_SELECT = {
   deliversSun: true,
   cutoffTime: true,
   thirdPartyDeliveryAvailable: true,
+  sameDayAvailable: true,
+  sameDayCutoffTime: true,
 } as const;
 
 const addSchema = z.object({
@@ -35,6 +37,36 @@ const addSchema = z.object({
 });
 
 const cutoffSchema = z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM');
+
+const bulkAddSchema = z.object({
+  pincodes: z
+    .array(
+      z.object({
+        pincode: z.string().regex(/^\d{6}$/, 'Pincode must be 6 digits'),
+        cityLabel: z.string().max(100).nullable().optional(),
+        areaLabel: z.string().max(100).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(500),
+  outletId: z.string().uuid().optional(),
+  /** Plan applied to every new row. Omitted fields fall back to the supplier defaults. */
+  plan: z
+    .object({
+      deliversMon: z.boolean(),
+      deliversTue: z.boolean(),
+      deliversWed: z.boolean(),
+      deliversThu: z.boolean(),
+      deliversFri: z.boolean(),
+      deliversSat: z.boolean(),
+      deliversSun: z.boolean(),
+      cutoffTime: cutoffSchema,
+      thirdPartyDeliveryAvailable: z.boolean(),
+      sameDayAvailable: z.boolean().nullable(),
+      sameDayCutoffTime: cutoffSchema.nullable(),
+    })
+    .optional(),
+});
 
 const updateSchema = z.object({
   id: z.string().uuid().optional(),
@@ -51,6 +83,8 @@ const updateSchema = z.object({
   deliversSun: z.boolean().optional(),
   cutoffTime: cutoffSchema.optional(),
   thirdPartyDeliveryAvailable: z.boolean().optional(),
+  sameDayAvailable: z.boolean().nullable().optional(),
+  sameDayCutoffTime: cutoffSchema.nullable().optional(),
 }).refine((d) => d.id || (d.ids && d.ids.length > 0), {
   message: 'Provide id or ids',
 });
@@ -90,6 +124,61 @@ export const POST = vendorOnly(async (req: NextRequest, ctx) => {
     const outletCtx = await resolveVendorOutletContext(ctx, req);
     requirePermission(ctx, 'settings.edit');
     const body = await req.json();
+
+    if (body && Array.isArray((body as { pincodes?: unknown }).pincodes)) {
+      const bulk = bulkAddSchema.parse(body);
+      const outletId = bulk.outletId ?? outletCtx.outletId;
+      const unique = [...new Map(bulk.pincodes.map((p) => [p.pincode, p])).values()];
+      const present = await prisma.serviceArea.findMany({
+        where: { vendorId: outletCtx.vendorId, outletId, pincode: { in: unique.map((p) => p.pincode) } },
+        select: { pincode: true },
+      });
+      const have = new Set(present.map((r) => r.pincode));
+      const fresh = unique.filter((p) => !have.has(p.pincode));
+      const base = bulk.plan ?? (await getPlatformDeliveryDefaults());
+      if (fresh.length > 0) {
+        await prisma.serviceArea.createMany({
+          data: fresh.map((p) => ({
+            vendorId: outletCtx.vendorId,
+            outletId,
+            pincode: p.pincode,
+            isActive: true,
+            cityLabel: p.cityLabel ?? null,
+            areaLabel: p.areaLabel ?? null,
+            deliversMon: base.deliversMon,
+            deliversTue: base.deliversTue,
+            deliversWed: base.deliversWed,
+            deliversThu: base.deliversThu,
+            deliversFri: base.deliversFri,
+            deliversSat: base.deliversSat,
+            deliversSun: base.deliversSun,
+            cutoffTime: base.cutoffTime,
+            thirdPartyDeliveryAvailable: bulk.plan?.thirdPartyDeliveryAvailable ?? false,
+            sameDayAvailable: bulk.plan?.sameDayAvailable ?? null,
+            sameDayCutoffTime: bulk.plan?.sameDayCutoffTime ?? null,
+          })),
+          skipDuplicates: true,
+        });
+        const vendor = await prisma.vendor.findUnique({
+          where: { id: outletCtx.vendorId },
+          select: { setupProgress: true },
+        });
+        const progress = { ...((vendor?.setupProgress ?? {}) as Record<string, boolean>), delivery: true };
+        await prisma.vendor
+          .update({ where: { id: outletCtx.vendorId }, data: { setupProgress: progress } })
+          .catch(() => undefined);
+      }
+      const rows = await prisma.serviceArea.findMany({
+        where: { vendorId: outletCtx.vendorId, outletId },
+        select: SERVICE_AREA_SELECT,
+        orderBy: { pincode: 'asc' },
+      });
+      return NextResponse.json(
+        { success: true, data: { added: fresh.length, skipped: unique.length - fresh.length, areas: rows } },
+        { status: 201 },
+      );
+    }
+
     const { pincode } = addSchema.parse(body);
     const trimmed = pincode.trim();
 
@@ -154,8 +243,18 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
 
     // Bulk-apply days only (visible rows from UI)
     if (body.ids && body.ids.length > 0) {
-      if (Object.keys(dayFields).length === 0) {
-        throw Errors.badRequest('Bulk update requires day fields');
+      const bulkData = {
+        ...dayFields,
+        ...(body.cutoffTime !== undefined && { cutoffTime: body.cutoffTime }),
+        ...(body.thirdPartyDeliveryAvailable !== undefined && {
+          thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
+        }),
+        ...(body.sameDayAvailable !== undefined && { sameDayAvailable: body.sameDayAvailable }),
+        ...(body.sameDayCutoffTime !== undefined && { sameDayCutoffTime: body.sameDayCutoffTime }),
+        ...(body.isActive !== undefined && { isActive: body.isActive }),
+      };
+      if (Object.keys(bulkData).length === 0) {
+        throw Errors.badRequest('Bulk update needs at least one field');
       }
       const owned = await prisma.serviceArea.findMany({
         where: { vendorId: outletCtx.vendorId, id: { in: body.ids } },
@@ -165,7 +264,7 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
 
       await prisma.serviceArea.updateMany({
         where: { vendorId: outletCtx.vendorId, id: { in: body.ids } },
-        data: dayFields,
+        data: bulkData,
       });
 
       const rows = await prisma.serviceArea.findMany({
@@ -193,6 +292,8 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
         ...(body.thirdPartyDeliveryAvailable !== undefined && {
           thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
         }),
+        ...(body.sameDayAvailable !== undefined && { sameDayAvailable: body.sameDayAvailable }),
+        ...(body.sameDayCutoffTime !== undefined && { sameDayCutoffTime: body.sameDayCutoffTime }),
       },
       select: SERVICE_AREA_SELECT,
     });

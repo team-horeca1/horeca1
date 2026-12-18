@@ -1,5 +1,5 @@
 'use client';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 import { MapPin, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -7,6 +7,9 @@ import type { ServiceArea } from './types';
 import { VendorSettingsSaveBar } from './VendorSettingsSaveBar';
 import { DeliveryPlanSection } from './DeliveryPlanSection';
 import type { DeliveryPlanDays } from '@/lib/deliveryPlanMessage';
+import { DeliveryDefaultsForm, FALLBACK_DEFAULTS } from './DeliveryDefaultsForm';
+import { PincodePicker } from './PincodePicker';
+import type { DeliveryDefaults } from '@/modules/delivery/deliveryDefaults';
 
 export interface DeliveryTabProps {
   multiWarehouseEnabled: boolean;
@@ -33,6 +36,9 @@ export interface DeliveryTabProps {
   onPatchDeliveryPlanArea: (id: string, patch: Partial<ServiceArea>) => Promise<void>;
   onBulkApplyDeliveryDays: (ids: string[], days: DeliveryPlanDays) => Promise<void>;
   savingPlan: boolean;
+  /** Called after the picker adds pincodes or defaults overwrite existing rows. */
+  onAreasChanged: (areas: ServiceArea[]) => void;
+  onReloadAreas: () => void;
   saving: boolean;
   saved: boolean;
   onSave: () => void;
@@ -48,9 +54,11 @@ export function DeliveryTab(props: DeliveryTabProps) {
     selfPickupOffered, setSelfPickupOffered,
     deliverThroughPublicHolidays, setDeliverThroughPublicHolidays,
     onPatchDeliveryPlanArea, onBulkApplyDeliveryDays, savingPlan,
+    onAreasChanged, onReloadAreas,
     saving, saved, onSave,
   } = props;
 
+  const [defaults, setDefaults] = useState<DeliveryDefaults>(FALLBACK_DEFAULTS);
   const addPincodeRef = useRef<HTMLInputElement>(null);
   const focusAddPincode = () => {
     addPincodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -77,6 +85,19 @@ export function DeliveryTab(props: DeliveryTabProps) {
 
   return (
     <div className="space-y-6">
+      <DeliveryDefaultsForm
+        onLoaded={setDefaults}
+        onSaved={(d, appliedToAll) => {
+          setDefaults(d);
+          if (appliedToAll) onReloadAreas();
+        }}
+      />
+      <PincodePicker
+        existing={scopedServiceAreas}
+        defaults={defaults}
+        outletId={multiWarehouseEnabled ? configOutletId : null}
+        onAdded={(areas) => onAreasChanged(areas)}
+      />
       <DeliveryPlanSection
         areas={scopedServiceAreas}
         selfPickupOffered={selfPickupOffered}

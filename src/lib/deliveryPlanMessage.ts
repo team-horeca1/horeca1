@@ -79,8 +79,12 @@ export function buildDeliveryPreview(opts: {
   thirdPartyDeliveryAvailable: boolean;
   days: DeliveryPlanDays;
   cutoffTime: string;
+  /** Effective same-day setting (already resolved against the supplier default). */
+  sameDay?: boolean;
+  sameDayCutoffTime?: string | null;
 }): DeliveryPreview {
-  if (opts.thirdPartyDeliveryAvailable) {
+  const hasDays = selectedDayLabels(opts.days).length > 0;
+  if (opts.thirdPartyDeliveryAvailable && !hasDays) {
     return {
       kind: 'third_party',
       title: '3rd-party delivery available',
@@ -99,11 +103,18 @@ export function buildDeliveryPreview(opts: {
     };
   }
   const cutoff = formatCutoffDisplay(opts.cutoffTime);
+  const parts = [`Orders by ${cutoff}`];
+  if (opts.sameDay) {
+    parts.push(`same-day delivery if ordered by ${formatCutoffDisplay(opts.sameDayCutoffTime || opts.cutoffTime)}`);
+  }
+  if (opts.thirdPartyDeliveryAvailable) {
+    parts.push('or book your own rider (Porter, Rapido) and pay them directly');
+  }
   return {
     kind: 'schedule',
     title: `Next delivery: ${names.join(', ')}`,
-    subtitle: `Orders by ${cutoff}`,
-    message: `Next delivery: ${names.join(', ')} (order by ${cutoff})`,
+    subtitle: parts.join(' · '),
+    message: `Next delivery: ${names.join(', ')} (${parts.join('; ')})`,
   };
 }
 
