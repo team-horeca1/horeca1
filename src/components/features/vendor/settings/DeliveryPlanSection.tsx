@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CalendarDays, Check, Eye, Pencil, Search, Settings2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import type { ServiceArea } from './types';
+import type { DeliveryMessageTemplates } from '@/lib/deliveryMessageTemplates';
 import {
   buildDeliveryPreview,
   DELIVERY_DAY_FULL,
@@ -103,8 +104,9 @@ function daysOf(a: ServiceArea): DeliveryPlanDays {
   };
 }
 
-function previewOf(a: ServiceArea) {
+function previewOf(a: ServiceArea, templates?: DeliveryMessageTemplates) {
   return buildDeliveryPreview({
+    templates,
     thirdPartyDeliveryAvailable: !!a.thirdPartyDeliveryAvailable,
     days: daysOf(a),
     cutoffTime: a.cutoffTime || '09:00',
@@ -201,9 +203,9 @@ function MovCell({ area, supplierMov, onSave }: { area: ServiceArea; supplierMov
   };
   return (
     <input
-      type="number"
+      type="text"
       inputMode="numeric"
-      min={0}
+      pattern="[0-9]*"
       aria-label={`Minimum order value for ${area.pincode}`}
       placeholder={`${supplierMov} (supplier)`}
       value={draft}
@@ -240,6 +242,17 @@ export function DeliveryPlanSection({
     days: null, cutoffTime: '', before: null, rider: 'keep', mov: '', movReset: false,
   });
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [templates, setTemplates] = useState<DeliveryMessageTemplates | undefined>(undefined);
+
+  // Standard wording is set by Horeca1 admins. Defaults apply until it loads.
+  useEffect(() => {
+    let live = true;
+    fetch('/api/v1/vendor/settings/delivery-templates', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live && j?.data) setTemplates(j.data as DeliveryMessageTemplates); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
 
   const dupCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -427,7 +440,7 @@ export function DeliveryPlanSection({
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-[12px]">
                       <label className="flex items-center gap-2">Min order ₹
-                        <input type="number" min={0} value={bulk.mov} disabled={bulk.movReset} onChange={(e) => setBulk((b) => ({ ...b, mov: e.target.value }))} placeholder="leave" className={cn(inputCls, 'w-24')} />
+                        <input type="text" inputMode="numeric" pattern="[0-9]*" value={bulk.mov} disabled={bulk.movReset} onChange={(e) => setBulk((b) => ({ ...b, mov: e.target.value }))} placeholder="leave" className={cn(inputCls, 'w-24')} />
                       </label>
                       <label className="flex items-center gap-1.5">
                         <input type="checkbox" checked={bulk.movReset} onChange={(e) => setBulk((b) => ({ ...b, movReset: e.target.checked }))} />
@@ -459,7 +472,7 @@ export function DeliveryPlanSection({
                 </thead>
                 <tbody>
                   {shown.map((a) => {
-                    const preview = previewOf(a);
+                    const preview = previewOf(a, templates);
                     return (
                       <tr key={a.id} className={cn('border-t border-[#F1F1F1] align-top', a.isActive === false && 'opacity-50')}>
                         <td className="py-2.5"><input type="checkbox" aria-label={`Select ${a.pincode}`} checked={selected.has(a.id)} onChange={() => toggleSel(a.id)} /></td>
@@ -512,7 +525,7 @@ export function DeliveryPlanSection({
       {viewing && (
         <Modal title={`Customer message, ${viewing.pincode}`} onClose={() => setViewing(null)}>
           {(() => {
-            const p = previewOf(viewing);
+            const p = previewOf(viewing, templates);
             return (
               <div className="rounded-[10px] border border-[#E9E3DD] bg-[#FAF7F2] px-3 py-3 space-y-1">
                 <p className="text-[13px] font-bold text-[#181725]">{p.title}</p>

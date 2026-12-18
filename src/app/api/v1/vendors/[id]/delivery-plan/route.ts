@@ -1,6 +1,8 @@
 // GET /api/v1/vendors/[id]/delivery-plan?pincode=XXXXXX
 // Returns available delivery modes + computed supplier-delivery date for checkout.
 
+import { renderTemplate } from '@/lib/deliveryMessageTemplates';
+import { getDeliveryTemplates } from '@/modules/delivery/deliveryTemplates.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, Errors } from '@/middleware/errorHandler';
@@ -60,6 +62,7 @@ export async function GET(req: NextRequest) {
 
     if (!vendor) throw Errors.notFound('Vendor');
 
+    const templates = await getDeliveryTemplates();
     const orderAt = new Date();
     const holidayDates = holidays.map((h) => h.holidayDate.toISOString().slice(0, 10));
 
@@ -102,7 +105,10 @@ export async function GET(req: NextRequest) {
           month: 'short',
           year: 'numeric',
         });
-        supplierDeliveryMessage = `Supplier delivery. Earliest delivery is ${weekday}, ${pretty}. Order within ${left} to get this date.`;
+        supplierDeliveryMessage = renderTemplate(templates.checkoutSupplier, {
+          date: `${weekday}, ${pretty}`,
+          timeLeft: left,
+        });
       }
     }
 
@@ -128,8 +134,7 @@ export async function GET(req: NextRequest) {
       modes.push({
         mode: 'third_party',
         title: '3rd-Party Delivery',
-        description:
-          "Need it faster? Book a ride on Porter, Rapido, or any delivery app you prefer. We'll notify you once your order is packed — you pay the delivery partner directly.",
+        description: templates.checkoutRider,
         deliveryDate: null,
       });
     }
