@@ -79,9 +79,8 @@ export function buildDeliveryPreview(opts: {
   thirdPartyDeliveryAvailable: boolean;
   days: DeliveryPlanDays;
   cutoffTime: string;
-  /** Effective same-day setting (already resolved against the supplier default). */
-  sameDay?: boolean;
-  sameDayCutoffTime?: string | null;
+  /** 0 = orders close on the delivery day itself, 1 = the day before, 2 = two days before. */
+  cutoffDaysBefore?: number;
 }): DeliveryPreview {
   const hasDays = selectedDayLabels(opts.days).length > 0;
   if (opts.thirdPartyDeliveryAvailable && !hasDays) {
@@ -103,10 +102,14 @@ export function buildDeliveryPreview(opts: {
     };
   }
   const cutoff = formatCutoffDisplay(opts.cutoffTime);
-  const parts = [`Orders by ${cutoff}`];
-  if (opts.sameDay) {
-    parts.push(`same-day delivery if ordered by ${formatCutoffDisplay(opts.sameDayCutoffTime || opts.cutoffTime)}`);
-  }
+  const before = opts.cutoffDaysBefore ?? 0;
+  const parts = [
+    before === 0
+      ? `Order by ${cutoff} on the delivery day`
+      : before === 1
+        ? `Order by ${cutoff} the day before`
+        : `Order by ${cutoff}, ${before} days before`,
+  ];
   if (opts.thirdPartyDeliveryAvailable) {
     parts.push('or book your own rider (Porter, Rapido) and pay them directly');
   }

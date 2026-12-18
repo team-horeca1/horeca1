@@ -4,9 +4,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, Errors } from '@/middleware/errorHandler';
-import { parseDeliveryDefaults, resolveSameDay } from '@/modules/delivery/deliveryDefaults';
 import {
-  computeNextDeliveryDate,
+  computeDeliveryQuote,
   toLocalYmd,
 } from '@/modules/delivery/nextDeliveryDate';
 
@@ -31,7 +30,6 @@ export async function GET(req: NextRequest) {
           id: true,
           selfPickupOffered: true,
           deliverThroughPublicHolidays: true,
-          deliveryDefaults: true,
         },
       }),
       prisma.serviceArea.findFirst({
@@ -45,8 +43,7 @@ export async function GET(req: NextRequest) {
           deliversSat: true,
           deliversSun: true,
           cutoffTime: true,
-          sameDayAvailable: true,
-          sameDayCutoffTime: true,
+          cutoffDaysBefore: true,
           thirdPartyDeliveryAvailable: true,
         },
       }),
@@ -79,23 +76,33 @@ export async function GET(req: NextRequest) {
 
     let supplierDeliveryDate: string | null = null;
     let supplierDeliveryMessage: string | null = null;
+    let supplierCutoffAt: string | null = null;
 
     if (area && hasSupplierDays) {
-      const next = computeNextDeliveryDate({
-        plan: { ...area, ...resolveSameDay(area, parseDeliveryDefaults(vendor.deliveryDefaults)) },
+      const quote = computeDeliveryQuote({
+        plan: area,
         orderAt,
         deliverThroughPublicHolidays: vendor.deliverThroughPublicHolidays,
         holidayDates,
       });
-      if (next) {
+      if (quote) {
+        const next = quote.date;
         supplierDeliveryDate = toLocalYmd(next);
+        supplierCutoffAt = quote.cutoffAt.toISOString();
+        const mins = Math.max(0, Math.round((quote.cutoffAt.getTime() - orderAt.getTime()) / 60000));
+        const left =
+          mins >= 1440
+            ? `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`
+            : mins >= 60
+              ? `${Math.floor(mins / 60)}h ${mins % 60}m`
+              : `${mins}m`;
         const weekday = next.toLocaleDateString('en-IN', { weekday: 'short' });
         const pretty = next.toLocaleDateString('en-IN', {
           day: 'numeric',
           month: 'short',
           year: 'numeric',
         });
-        supplierDeliveryMessage = `Supplier delivery. Earliest delivery is ${weekday}, ${pretty}.`;
+        supplierDeliveryMessage = `Supplier delivery. Earliest delivery is ${weekday}, ${pretty}. Order within ${left} to get this date.`;
       }
     }
 
@@ -104,6 +111,7 @@ export async function GET(req: NextRequest) {
       title: string;
       description: string;
       deliveryDate: string | null;
+      cutoffAt?: string | null;
     }> = [];
 
     if (hasSupplierDays && supplierDeliveryDate) {
@@ -112,6 +120,7 @@ export async function GET(req: NextRequest) {
         title: 'Supplier Delivery',
         description: supplierDeliveryMessage!,
         deliveryDate: supplierDeliveryDate,
+        cutoffAt: supplierCutoffAt,
       });
     }
 
