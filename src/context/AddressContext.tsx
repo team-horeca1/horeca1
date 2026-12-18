@@ -459,8 +459,11 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
     // Resolves a bare 6-digit pincode to a real location (city/state/lat/lng)
     // so the "Deliver to" chip never shows a fabricated default area.
     const geocodePincode = useCallback(async (pincode: string): Promise<Partial<Address> | null> => {
+        // A slow third-party lookup must never freeze the pincode pop-up: give up after 4s.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
         try {
-            const res = await fetch(`https://api.postalpincode.in/pincode/${pincode}`);
+            const res = await fetch(`https://api.postalpincode.in/pincode/${pincode}`, { signal: controller.signal });
             const data = await res.json() as Array<{ PostOffice?: Array<{ District?: string; Division?: string; State?: string; Name?: string }> }>;
             const po = data?.[0]?.PostOffice?.[0];
             const city = po?.District || po?.Division || '';
@@ -477,6 +480,8 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
             };
         } catch {
             return null;
+        } finally {
+            clearTimeout(timer);
         }
     }, []);
 

@@ -28,6 +28,7 @@ const SERVICE_AREA_SELECT = {
   cutoffTime: true,
   thirdPartyDeliveryAvailable: true,
   cutoffDaysBefore: true,
+  minOrderValue: true,
 } as const;
 
 const addSchema = z.object({
@@ -82,6 +83,8 @@ const updateSchema = z.object({
   cutoffTime: cutoffSchema.optional(),
   thirdPartyDeliveryAvailable: z.boolean().optional(),
   cutoffDaysBefore: z.number().int().min(0).max(2).optional(),
+  /** Per-pincode MOV in rupees. null clears it (the pincode uses the supplier MOV). */
+  minOrderValue: z.number().min(0).max(10000000).nullable().optional(),
 }).refine((d) => d.id || (d.ids && d.ids.length > 0), {
   message: 'Provide id or ids',
 });
@@ -246,6 +249,7 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
           thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
         }),
         ...(body.cutoffDaysBefore !== undefined && { cutoffDaysBefore: body.cutoffDaysBefore }),
+        ...(body.minOrderValue !== undefined && { minOrderValue: body.minOrderValue }),
         ...(body.isActive !== undefined && { isActive: body.isActive }),
       };
       if (Object.keys(bulkData).length === 0) {
@@ -288,6 +292,7 @@ export const PATCH = vendorOnly(async (req: NextRequest, ctx) => {
           thirdPartyDeliveryAvailable: body.thirdPartyDeliveryAvailable,
         }),
         ...(body.cutoffDaysBefore !== undefined && { cutoffDaysBefore: body.cutoffDaysBefore }),
+        ...(body.minOrderValue !== undefined && { minOrderValue: body.minOrderValue }),
       },
       select: SERVICE_AREA_SELECT,
     });

@@ -142,19 +142,6 @@ export function StoreProfileTab(props: StoreProfileTabProps) {
                 <option value="dark_store">Dark store</option>
               </select>
             </div>
-            <div>
-              <label className="block text-[13px] font-bold text-[#181725] mb-1.5">Minimum order value (₹)</label>
-              <input
-                type="number"
-                value={minOrderValue}
-                onChange={(e) => setMinOrderValue(e.target.value)}
-                disabled={readOnly}
-                className={fieldClass}
-              />
-              {readOnly && (
-                <p className="mt-1 text-[11px] text-amber-700 font-medium">Locked while in Admin View</p>
-              )}
-            </div>
           </div>
           <div className="flex flex-wrap gap-6">
             <label className={cn('flex items-center gap-3', readOnly ? 'cursor-not-allowed opacity-70' : 'cursor-pointer')}>
