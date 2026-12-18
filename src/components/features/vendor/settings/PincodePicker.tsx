@@ -45,6 +45,8 @@ export function PincodePicker({
   const [cutoff, setCutoff] = useState(FALLBACK_DEFAULTS.cutoffTime);
   const [daysBefore, setDaysBefore] = useState(FALLBACK_DEFAULTS.cutoffDaysBefore);
   const [manual, setManual] = useState('');
+  /** Pincodes typed by hand because the India Post directory does not list them. */
+  const [extras, setExtras] = useState<string[]>([]);
   const [mode, setMode] = useState<ServeMode>('deliver');
   const [saving, setSaving] = useState(false);
 
@@ -121,25 +123,42 @@ export function PincodePicker({
   const noDays = DAY_KEYS.every((k) => !days[k]);
   const effectiveDays = mode === 'third_party' ? Object.fromEntries(DAY_KEYS.map((k) => [k, false])) as typeof days : days;
 
+  const addManual = () => {
+    const pin = manual.trim();
+    if (!/^[1-9]\d{5}$/.test(pin)) {
+      toast.error('A pincode has 6 digits');
+      return;
+    }
+    if (have.has(pin)) {
+      toast.error(`${pin} is already in your list. Edit its row instead.`);
+      return;
+    }
+    if (!extras.includes(pin)) setExtras((x) => [...x, pin]);
+    setManual('');
+  };
+
+  const total = ticked.size + extras.length;
+
   const add = async () => {
-    if (ticked.size === 0) return;
+    if (total === 0) return;
     if (mode !== 'third_party' && noDays) {
       toast.error('Pick at least one delivery day, or choose "3rd-party only"');
       return;
     }
     setSaving(true);
     try {
-      const picked = entries.filter((e) => ticked.has(e.pincode));
+      const picked = [
+        ...entries
+          .filter((e) => ticked.has(e.pincode))
+          .map((e) => ({ pincode: e.pincode, cityLabel: city, areaLabel: e.localities[0] ?? null })),
+        ...extras.filter((p) => !ticked.has(p)).map((p) => ({ pincode: p, cityLabel: null, areaLabel: null })),
+      ];
       const res = await fetch('/api/v1/vendor/settings/service-areas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(outletId ? { outletId } : {}),
-          pincodes: picked.map((e) => ({
-            pincode: e.pincode,
-            cityLabel: city,
-            areaLabel: e.localities[0] ?? null,
-          })),
+          pincodes: picked,
           plan: {
             deliversMon: effectiveDays.mon,
             deliversTue: effectiveDays.tue,
@@ -159,6 +178,7 @@ export function PincodePicker({
       toast.success(`Added ${j.data.added} pincode${j.data.added === 1 ? '' : 's'}`);
       onAdded(j.data.areas as ServiceArea[], j.data.added, j.data.skipped);
       setTicked(new Set());
+      setExtras([]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not add pincodes');
     } finally {
@@ -236,7 +256,34 @@ export function PincodePicker({
         </div>
       ) : null}
 
-      {ticked.size > 0 && (
+      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <span className="text-[#667085]">Pincode not in the list?</span>
+        <input
+          value={manual}
+          onChange={(e) => setManual(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          onKeyDown={(e) => e.key === 'Enter' && addManual()}
+          inputMode="numeric"
+          placeholder="6-digit pincode"
+          aria-label="Add a pincode by number"
+          className={cn(select, 'w-36 tabular-nums')}
+        />
+        <button type="button" onClick={addManual} className="h-10 px-3 rounded-lg border border-[#E9E3DD] text-[13px] font-semibold text-[#181725]">
+          Add to selection
+        </button>
+        {extras.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => setExtras((x) => x.filter((v) => v !== p))}
+            aria-label={`Remove ${p} from selection`}
+            className="h-8 px-2 rounded-full bg-[#F8E8EC] text-[#6B1D2E] text-[12px] font-bold tabular-nums"
+          >
+            {p} ×
+          </button>
+        ))}
+      </div>
+
+      {total > 0 && (
         <div className="space-y-3 rounded-lg bg-[#FAF7F2] border border-[#E9E3DD] p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-bold">How you serve these</span>
@@ -279,7 +326,7 @@ export function PincodePicker({
             disabled={saving}
             className="h-10 px-4 rounded-lg bg-primary text-white text-[13px] font-bold disabled:opacity-60"
           >
-            {saving ? 'Adding…' : `Add ${ticked.size} pincode${ticked.size === 1 ? '' : 's'}`}
+            {saving ? 'Adding…' : `Add ${total} pincode${total === 1 ? '' : 's'}`}
           </button>
         </div>
       )}
