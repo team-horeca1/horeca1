@@ -351,6 +351,18 @@ model Vendor {
   @@map("vendors")
 }
 
+/// One-off safety copy of cut-off values taken before the 18 Dec 2026 policy change. Safe to drop later.
+model ServiceAreaCutoffBackup {
+  id               String   @id @db.Uuid
+  vendorId         String   @map("vendor_id") @db.Uuid
+  pincode          String   @db.VarChar(10)
+  cutoffTime       String   @map("cutoff_time") @db.VarChar(10)
+  cutoffDaysBefore Int      @map("cutoff_days_before")
+  backedUpAt       DateTime @default(now()) @map("backed_up_at")
+
+  @@map("service_area_cutoff_backups")
+}
+
 model ServiceArea {
   id       String  @id @default(uuid()) @db.Uuid
   vendorId String  @map("vendor_id") @db.Uuid
