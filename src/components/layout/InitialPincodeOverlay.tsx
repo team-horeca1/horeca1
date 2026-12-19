@@ -6,6 +6,7 @@ import { useStableSession } from '@/hooks/useStableSession';
 import { cn } from '@/lib/utils';
 import { useAddress } from '@/context/AddressContext';
 import { useBusinessAccountSwitcher } from '@/hooks/useBusinessAccountSwitcher';
+import { useAuthModal } from '@/context/AuthModalContext';
 import { syncAddressToOutlet, prepareAccountForOutletSync } from '@/lib/syncAddressToOutlet';
 import { toast } from 'sonner';
 
@@ -26,7 +27,8 @@ export function InitialPincodeOverlay({ onComplete, open, onClose }: InitialPinc
     const [isVisible, setIsVisible] = useState(false);
     const [isMounted, setIsMounted] = useState(false);
 
-    const { setSelectedAddress, detectCurrentLocation, isDetectingLocation, geocodePincode } = useAddress();
+    const { selectedAddress, setSelectedAddress, detectCurrentLocation, isDetectingLocation, geocodePincode } = useAddress();
+    const { open: openAuth } = useAuthModal();
     const { currentAccount, accounts, switchAccount, switchOutlet, refresh: refreshAccounts } = useBusinessAccountSwitcher();
     // ─── Pincode State ────────────────────────────────────────────────────
     const [pincode, setPincode] = useState('');
@@ -290,6 +292,20 @@ export function InitialPincodeOverlay({ onComplete, open, onClose }: InitialPinc
                             {isDetectingLocation ? 'Detecting location...' : 'Use my current location (GPS)'}
                         </span>
                     </button>
+
+                    {/* A guest who comes back to the chip with no location yet is ready to go deeper. */}
+                    {controlled && !isAuthenticated && !selectedAddress && (
+                        <div className="rounded-xl border border-[#E9E3DD] bg-primary-light/40 px-4 py-3 text-center">
+                            <p className="text-[13px] text-gray-700">Log in or register for the full experience.</p>
+                            <button
+                                type="button"
+                                onClick={() => { closeSelf(); openAuth({ mode: 'login' }); }}
+                                className="mt-1 text-[13px] font-bold text-primary hover:text-primary-dark"
+                            >
+                                Log in / Register
+                            </button>
+                        </div>
+                    )}
                     </>
                     )}
                 </div>
