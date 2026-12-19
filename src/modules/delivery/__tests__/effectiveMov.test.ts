@@ -36,12 +36,15 @@ describe('pickPincodeMovByVendor', () => {
 });
 
 describe('meetsMov', () => {
-  it('passes when the rounded payable amount reaches the minimum', async () => {
-    const { meetsMov } = await import('../effectiveMov');
+  it('accepts a shortfall under one rupee', async () => {
+    const { meetsMov, movShortfall } = await import('../movCheck');
+    expect(meetsMov(1799.97, 5000)).toBe(false);
+    expect(meetsMov(4999.01, 5000)).toBe(true);
     expect(meetsMov(1199.99, 1200)).toBe(true);
-    expect(meetsMov(1199.4, 1200)).toBe(false);
+    expect(meetsMov(4999.0, 5000)).toBe(false);
     expect(meetsMov(0, 0)).toBe(true);
-    expect(meetsMov(872, 0)).toBe(true);
-    expect(meetsMov(4999.4, 5000)).toBe(false);
+    expect(meetsMov(600, 0)).toBe(true);
+    expect(movShortfall(1799.97, 5000)).toBe(3200);
+    expect(movShortfall(1199.99, 1200)).toBe(0);
   });
 });
