@@ -34,3 +34,14 @@ describe('pickPincodeMovByVendor', () => {
     expect(m.has('c')).toBe(false);
   });
 });
+
+describe('meetsMov', () => {
+  it('passes when the rounded payable amount reaches the minimum', async () => {
+    const { meetsMov } = await import('../effectiveMov');
+    expect(meetsMov(1199.99, 1200)).toBe(true);
+    expect(meetsMov(1199.4, 1200)).toBe(false);
+    expect(meetsMov(0, 0)).toBe(true);
+    expect(meetsMov(872, 0)).toBe(true);
+    expect(meetsMov(4999.4, 5000)).toBe(false);
+  });
+});

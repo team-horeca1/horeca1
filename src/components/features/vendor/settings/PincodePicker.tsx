@@ -37,6 +37,8 @@ export function PincodePicker({
   const [cities, setCities] = useState<Array<{ city: string; count: number }>>([]);
   const [city, setCity] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
+  /** Search results from the whole directory, used whenever 3 or more characters are typed. */
+  const [hits, setHits] = useState<Array<Entry & { state: string; city: string }>>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -103,11 +105,29 @@ export function PincodePicker({
     }
   };
 
+  const searching = query.trim().length >= 3;
+
+  // Typing 3 or more characters searches every state and city, so a supplier need not pick them first.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) return;
+    let live = true;
+    const t = setTimeout(() => {
+      getJson<{ results: Array<Entry & { state: string; city: string }> }>(
+        `/api/v1/vendor/settings/pincode-directory?q=${encodeURIComponent(q)}`,
+      )
+        .then((d) => { if (live) setHits(d.results); })
+        .catch(() => { if (live) setHits([]); });
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [query]);
+
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
+    if (searching) return hits;
     if (!q) return entries;
     return entries.filter((e) => e.pincode.startsWith(q) || e.localities.some((l) => l.toLowerCase().includes(q)));
-  }, [entries, query]);
+  }, [entries, hits, query, searching]);
 
   const selectable = shown.filter((e) => !have.has(e.pincode));
   const toggle = (p: string) =>
@@ -148,9 +168,9 @@ export function PincodePicker({
     setSaving(true);
     try {
       const picked = [
-        ...entries
-          .filter((e) => ticked.has(e.pincode))
-          .map((e) => ({ pincode: e.pincode, cityLabel: city, areaLabel: e.localities[0] ?? null })),
+        ...[...entries.map((e) => ({ ...e, city })), ...hits]
+          .filter((e, i, all) => ticked.has(e.pincode) && all.findIndex((x) => x.pincode === e.pincode) === i)
+          .map((e) => ({ pincode: e.pincode, cityLabel: e.city || null, areaLabel: e.localities[0] ?? null })),
         ...extras.filter((p) => !ticked.has(p)).map((p) => ({ pincode: p, cityLabel: null, areaLabel: null })),
       ];
       const res = await fetch('/api/v1/vendor/settings/service-areas', {
@@ -224,7 +244,7 @@ export function PincodePicker({
 
       {loading ? (
         <div className="py-4 flex justify-center"><Loader2 className="animate-spin text-[#AEAEAE]" size={18} /></div>
-      ) : city ? (
+      ) : city || searching ? (
         <div className="rounded-lg border border-[#EEEEEE]">
           <label className="flex items-center gap-2 px-3 py-2 border-b border-[#EEEEEE] bg-[#FAF7F2] text-[12px] font-bold">
             <input type="checkbox" checked={allTicked} onChange={toggleAll} disabled={selectable.length === 0} />
@@ -246,6 +266,9 @@ export function PincodePicker({
                     />
                     <span className="font-bold tabular-nums">{e.pincode}</span>
                     <span className="text-[#667085] truncate">{e.localities.join(', ')}</span>
+                    {searching && 'state' in e && 'city' in e && (
+                      <span className="shrink-0 text-[11px] text-[#98A2B3]">{String(e.city)}, {String(e.state)}</span>
+                    )}
                     {already && <span className="ml-auto text-[11px] text-[#667085]">Added</span>}
                   </label>
                 </li>
