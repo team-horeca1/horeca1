@@ -5,6 +5,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { roundInvoiceTotal } from '@/lib/invoiceRounding';
 
 export function effectiveMov(supplierMov: number, pincodeMov: number | null | undefined): number {
   if (pincodeMov === null || pincodeMov === undefined || Number.isNaN(pincodeMov)) return supplierMov;
@@ -34,4 +35,14 @@ export async function loadPincodeMovByVendor(
     select: { vendorId: true, minOrderValue: true },
   });
   return pickPincodeMovByVendor(rows);
+}
+
+/**
+ * Does an order value meet the minimum? The customer pays, and the supplier invoices, the amount
+ * rounded to a whole rupee, so that rounded amount is what the minimum is checked against.
+ * Stored prices are before GST, which can leave a 3 x Rs 400 cart at 1199.99 against a Rs 1200 minimum.
+ */
+export function meetsMov(subtotal: number, mov: number): boolean {
+  if (!(mov > 0)) return true;
+  return roundInvoiceTotal(subtotal).rounded >= mov;
 }

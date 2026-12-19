@@ -1,4 +1,4 @@
-import { effectiveMov, loadPincodeMovByVendor } from '@/modules/delivery/effectiveMov';
+import { effectiveMov, loadPincodeMovByVendor, meetsMov } from '@/modules/delivery/effectiveMov';
 import { prisma } from '@/lib/prisma';
 import { productBrandMappingsInclude } from '@/lib/brandAuthorizedDistributor';
 import { Errors } from '@/middleware/errorHandler';
@@ -422,7 +422,8 @@ export class CartService {
       vendor: { ...g.vendor, minOrderValue: mov },
       items: g.items,
       subtotal: g.subtotal,
-      meetsMov: g.subtotal >= mov,
+      meetsMov: meetsMov(g.subtotal, mov),
+      movPincode: pincodeMov.has(g.vendor.id) ? deliveryPincode : null,
       promoSummary: this.buildPromoSummary(g.vendor.id, g.items, g.bxgyResults),
     }));
 

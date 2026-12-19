@@ -972,7 +972,7 @@ export default function CartPage() {
                                             <div className="flex items-center gap-3 px-7 py-3 bg-amber-50 border-t border-amber-100">
                                                 <AlertTriangle size={16} className="text-amber-500 shrink-0" />
                                                 <p className="text-[13px] font-bold text-amber-700">
-                                                    Add ₹{remaining.toFixed(0)} more to meet {shipment.vendor}&apos;s minimum order of ₹{g.minOrderValue}
+                                                    Add ₹{(Math.ceil(remaining * 100) / 100).toLocaleString('en-IN')} more to meet {shipment.vendor}&apos;s minimum order of ₹{g.minOrderValue}
                                                 </p>
                                                 <Link href={`/vendor/${shipment.id}`} className="ml-auto text-[12px] font-black text-amber-600 whitespace-nowrap hover:underline">
                                                     Add Items →

@@ -75,6 +75,7 @@ function getEffectiveGrossPrice(basePriceGross: number, bulkPrices: BulkPriceTie
 interface ApiGroupMeta {
     subtotal: number;
     meetsMinOrder: boolean;
+    movPincode?: string | null;
     promoSummary?: VendorPromoSummary | null;
 }
 
@@ -95,6 +96,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
                 totalGST: 0,
                 minOrderValue: item.product.vendorMinOrderValue || 0,
                 meetsMinOrder: meta?.meetsMinOrder ?? false,
+                movPincode: meta?.movPincode ?? null,
                 promoSummary: meta?.promoSummary ?? null,
             };
         }
@@ -122,6 +124,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
             const meta = apiGroupMeta[g.vendorId];
             g.subtotal = meta.subtotal;
             g.meetsMinOrder = meta.meetsMinOrder;
+            g.movPincode = meta.movPincode ?? null;
             g.promoSummary = meta.promoSummary ?? null;
         }
     }
@@ -142,6 +145,7 @@ function parseApiCart(apiData: { vendorGroups: unknown[]; total: number }): {
             groupMeta[vendorId] = {
                 subtotal: Number(group.subtotal) || 0,
                 meetsMinOrder: Boolean(group.meetsMov),
+                movPincode: (group.movPincode as string | null | undefined) ?? null,
                 promoSummary: (group.promoSummary as VendorPromoSummary | null | undefined) ?? null,
             };
         }
@@ -575,6 +579,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         }, 280);
         qtySyncTimerRef.current.set(productId, timer);
     }, [isLoggedIn, shouldUseServerCart, applyApiCart]);
+
+    // The delivery address drives per-pincode minimums and location prices on the server, so a
+    // changed address needs a fresh cart. Skipped while a quantity edit is still being saved.
+    useEffect(() => {
+        if (!isLoggedIn || !shouldUseServerCart || buyerImpersonating) return;
+        const reload = () => {
+            if (qtySyncTimerRef.current.size > 0) return;
+            dal.cart.get()
+                .then((apiData) => applyApiCart(apiData as { vendorGroups: unknown[]; total: number }))
+                .catch(() => {});
+        };
+        window.addEventListener('horeca-delivery-address-changed', reload);
+        return () => window.removeEventListener('horeca-delivery-address-changed', reload);
+    }, [isLoggedIn, shouldUseServerCart, buyerImpersonating, applyApiCart]);
 
     useEffect(() => {
         const timers = qtySyncTimerRef.current;
