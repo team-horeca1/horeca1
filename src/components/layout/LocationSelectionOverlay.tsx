@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAddress, Address } from '@/context/AddressContext';
+import { InitialPincodeOverlay } from './InitialPincodeOverlay';
 import { AddNewAddressOverlay } from './AddNewAddressOverlay';
 import { EditAddressOverlay } from './EditAddressOverlay';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -44,7 +45,6 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
     } = useBusinessAccountSwitcher();
 
     const [isAddNewOpen, setIsAddNewOpen] = useState(false);
-    const [initialCoords, setInitialCoords] = useState<{ lat?: number; lng?: number }>({});
     const [editingAddress, setEditingAddress] = useState<Address | null>(null);
     const canManageOutlets = !isAuthenticated || accountCanManageOutlets(currentAccount);
 
@@ -55,11 +55,13 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
 
     // ─── Sync selected address with active session outlet ────────────────
     const handleSelectAddressAndSyncOutlet = async (addr: Address) => {
+        setSelectedAddress(addr);
+        // Supplier and brand accounts have no outlets. The pick still sets the
+        // browsing location, it just skips the outlet sync.
         if (isAuthenticated && !canManageOutlets) {
-            toast.error('Switch to a restaurant or retail business to set delivery.');
+            onClose();
             return;
         }
-        setSelectedAddress(addr);
 
         // Selecting an address also makes it primary (isDefault + primaryOutletId via PATCH).
         // Only real SavedAddress UUIDs — skip guest/local ids (addr_…, current_…).
@@ -121,6 +123,11 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
 
     if (!isOpen) return null;
 
+    // Guests: the same pincode pop-up first-time visitors see. Nothing else.
+    if (!isAuthenticated) {
+        return <InitialPincodeOverlay open onClose={onClose} onComplete={() => { /* overlay sets the address itself */ }} />;
+    }
+
     return (
         <>
             {/* Desktop backdrop */}
@@ -137,7 +144,7 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                     <button onClick={onClose} className="p-1 -ml-1 md:hidden" aria-label="Close delivery location">
                         <ArrowLeft size={24} className="text-gray-700" />
                     </button>
-                    <h2 className="text-xl font-bold text-text text-balance">Delivery outlets</h2>
+                    <h2 className="text-xl font-bold text-text text-balance">Delivery address</h2>
                     <button onClick={onClose} className="p-1 -mr-1 hover:bg-gray-100 rounded-full transition-colors" aria-label="Close delivery location">
                         <X size={22} className="text-gray-600" />
                     </button>
@@ -163,8 +170,6 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                         </div>
                     )}
 
-                    <p className="text-[13px] text-gray-500 mb-4">Pick a saved outlet, or type a new address.</p>
-
                     {/* Saved Addresses */}
                     {isLoadingAddresses && (
                         <div className="flex items-center justify-center py-6">
@@ -176,16 +181,18 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                     {!isLoadingAddresses && savedAddresses.length > 0 && (
                         <>
                             <h3 className="text-[11px] font-semibold text-text-muted uppercase mb-3">
-                                Saved outlets
+                                Choose address
                             </h3>
                             <div className="space-y-3 mb-6">
                                 {savedAddresses.map((addr) => {
                                     const isSelected = selectedAddress?.id === addr.id;
-                                    const label = (addr.label || '').trim();
-                                    const title = label && !/^\d{6}$/.test(label)
-                                        ? label
-                                        : (addr.businessName || 'Outlet');
-                                    const subtitle = addr.fullAddress || addr.shortAddress || '';
+                                    const title = addr.businessName
+                                        || addr.shortAddress
+                                        || addr.fullAddress.split(',').slice(0, 2).join(',')
+                                        || 'Delivery address';
+                                    const subtitle = addr.businessName
+                                        ? (addr.shortAddress || addr.fullAddress)
+                                        : addr.fullAddress;
 
                                     return (
                                         <div
@@ -258,13 +265,13 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                             <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
                                 <Store size={28} className="text-gray-300" />
                             </div>
-                            <h3 className="text-sm font-semibold text-text-secondary mb-1">No delivery outlets yet</h3>
-                            <p className="text-xs text-text-muted text-pretty">Add an outlet by typing the address</p>
+                            <h3 className="text-sm font-semibold text-text-secondary mb-1">No saved addresses yet</h3>
+                            <p className="text-xs text-text-muted text-pretty">Add a new address to start</p>
                         </div>
                     )}
                 </div>
 
-                {/* Sticky Bottom Button — opens in Business Search mode by default */}
+                {/* Sticky Bottom Button */}
                 <div className="p-4 bg-white border-t border-gray-100 shrink-0">
                     <button
                         onClick={() => {
@@ -272,14 +279,13 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                                 toast.error('Switch to a restaurant or retail business to set delivery.');
                                 return;
                             }
-                            setInitialCoords({});
                             setIsAddNewOpen(true);
                         }}
                         disabled={!canManageOutlets}
                         className="w-full min-h-12 bg-primary hover:bg-primary-dark text-white font-semibold py-4 rounded-xl disabled:opacity-50 flex items-center justify-center gap-2"
                     >
                         <Store size={18} />
-                        Add delivery outlet
+                        Add a new address
                     </button>
                 </div>
             </div>
@@ -289,15 +295,11 @@ export function LocationSelectionOverlay({ isOpen, onClose }: LocationSelectionO
                 isOpen={isAddNewOpen}
                 onClose={() => setIsAddNewOpen(false)}
                 onSave={handleSaveNewAddress}
-                initialLat={initialCoords.lat}
-                initialLng={initialCoords.lng}
-                businessName={currentAccount?.displayName || currentAccount?.legalName || ''}
             />
 
             {/* Edit Address Overlay */}
             <EditAddressOverlay
                 address={editingAddress}
-                businessName={currentAccount?.displayName || currentAccount?.legalName || ''}
                 onClose={() => {
                     setEditingAddress(null);
                     void refreshAddresses();
