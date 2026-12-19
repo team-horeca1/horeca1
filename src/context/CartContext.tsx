@@ -1,5 +1,6 @@
 'use client';
 
+import { meetsMov } from '@/modules/delivery/movCheck';
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { VendorProduct, CartItem, VendorCartGroup, BulkPriceTier, VendorPromoSummary } from '@/types';
 import { dalClient as dal } from '@/lib/dalClient';
@@ -114,7 +115,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
             grouped[vId].subtotal += gross;
             grouped[vId].subtotalTaxable += taxable;
             grouped[vId].totalGST += gross - taxable;
-            grouped[vId].meetsMinOrder = grouped[vId].subtotal >= grouped[vId].minOrderValue;
+            grouped[vId].meetsMinOrder = meetsMov(grouped[vId].subtotal, grouped[vId].minOrderValue);
         } else {
             grouped[vId].subtotalTaxable += taxable;
             grouped[vId].totalGST += gross - taxable;

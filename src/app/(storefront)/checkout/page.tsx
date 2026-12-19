@@ -1,5 +1,6 @@
 'use client';
 
+import { movShortfall } from '@/modules/delivery/movCheck';
 import React, { useMemo, useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -1162,7 +1163,7 @@ function CheckoutPageContent() {
                         {groups.map((group) => {
                             const belowMov = !group.meetsMinOrder;
                             const isSelected = !excludedVendorIds.has(group.vendorId) && !belowMov;
-                            const movGap = Math.max(0.01, Math.round(((group.minOrderValue || 0) - group.subtotal) * 100) / 100);
+                            const movGap = movShortfall(group.subtotal, group.minOrderValue || 0);
                             return (
                             <div
                                 key={group.vendorId}
