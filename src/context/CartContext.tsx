@@ -75,6 +75,8 @@ function getEffectiveGrossPrice(basePriceGross: number, bulkPrices: BulkPriceTie
 interface ApiGroupMeta {
     subtotal: number;
     meetsMinOrder: boolean;
+    /** Effective minimum for the delivery pincode, as resolved by the server. */
+    minOrderValue?: number;
     movPincode?: string | null;
     promoSummary?: VendorPromoSummary | null;
 }
@@ -124,6 +126,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
             const meta = apiGroupMeta[g.vendorId];
             g.subtotal = meta.subtotal;
             g.meetsMinOrder = meta.meetsMinOrder;
+            if (meta.minOrderValue !== undefined) g.minOrderValue = meta.minOrderValue;
             g.movPincode = meta.movPincode ?? null;
             g.promoSummary = meta.promoSummary ?? null;
         }
@@ -145,6 +148,7 @@ function parseApiCart(apiData: { vendorGroups: unknown[]; total: number }): {
             groupMeta[vendorId] = {
                 subtotal: Number(group.subtotal) || 0,
                 meetsMinOrder: Boolean(group.meetsMov),
+                minOrderValue: Number(groupVendor.minOrderValue) || 0,
                 movPincode: (group.movPincode as string | null | undefined) ?? null,
                 promoSummary: (group.promoSummary as VendorPromoSummary | null | undefined) ?? null,
             };

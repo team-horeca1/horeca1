@@ -968,6 +968,7 @@ export default function CartPage() {
                                         const g = groups.find(gr => gr.vendorId === shipment.id);
                                         if (!g || g.meetsMinOrder || g.minOrderValue === 0) return null;
                                         const remaining = g.minOrderValue - g.subtotal;
+                                        if (remaining <= 0) return null;
                                         return (
                                             <div className="flex items-center gap-3 px-7 py-3 bg-amber-50 border-t border-amber-100">
                                                 <AlertTriangle size={16} className="text-amber-500 shrink-0" />
