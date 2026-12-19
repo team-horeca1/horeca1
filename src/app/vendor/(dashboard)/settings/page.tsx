@@ -244,6 +244,22 @@ function VendorSettingsContent() {
     }
   };
 
+  /** Default MOV autosaves on its own, like the pincode rows, without sending the whole form. */
+  const handleSaveDefaultMov = async (value: number) => {
+    try {
+      const res = await fetch('/api/v1/vendor/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minOrderValue: value }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error?.message || 'Save failed');
+      toast.success('Default MOV saved');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Save failed');
+    }
+  };
+
   const handleAddArea = async () => {
     if (!newPincode.trim()) return;
     try {
@@ -293,24 +309,13 @@ function VendorSettingsContent() {
     }
   };
 
-  const handleBulkApplyDeliveryDays = async (
-    ids: string[],
-    days: {
-      deliversMon: boolean;
-      deliversTue: boolean;
-      deliversWed: boolean;
-      deliversThu: boolean;
-      deliversFri: boolean;
-      deliversSat: boolean;
-      deliversSun: boolean;
-    },
-  ) => {
+  const handleBulkApplyDeliveryDays = async (ids: string[], patch: Partial<ServiceArea>) => {
     try {
       setSavingPlan(true);
       const res = await fetch('/api/v1/vendor/settings/service-areas', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, ...days }),
+        body: JSON.stringify({ ids, ...patch }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || 'Bulk apply failed');
@@ -324,7 +329,7 @@ function VendorSettingsContent() {
             }
           : prev,
       );
-      toast.success(`Applied days to ${ids.length} pincode${ids.length === 1 ? '' : 's'}`);
+      toast.success(`Updated ${ids.length} pincode${ids.length === 1 ? '' : 's'}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Bulk apply failed');
       throw err;
@@ -436,7 +441,8 @@ function VendorSettingsContent() {
             newPincode={newPincode} setNewPincode={setNewPincode}
             addingArea={addingArea} onAddArea={handleAddArea}
             onToggleArea={handleToggleArea} onDeleteArea={handleDeleteArea}
-            defaultMOQ={defaultMOQ} setDefaultMOQ={setDefaultMOQ}
+            onSaveDefaultMov={handleSaveDefaultMov}
+            minOrderValue={minOrderValue} setMinOrderValue={setMinOrderValue}
             deliveryFeeVal={deliveryFeeVal} setDeliveryFeeVal={setDeliveryFeeVal}
             freeDeliveryAbove={freeDeliveryAbove} setFreeDeliveryAbove={setFreeDeliveryAbove}
             selfPickupOffered={selfPickupOffered} setSelfPickupOffered={setSelfPickupOffered}
@@ -445,6 +451,14 @@ function VendorSettingsContent() {
             onPatchDeliveryPlanArea={handlePatchDeliveryPlanArea}
             onBulkApplyDeliveryDays={handleBulkApplyDeliveryDays}
             savingPlan={savingPlan}
+            onAreasChanged={(areas) =>
+              setSettings((prev) => {
+                if (!prev) return prev;
+                const incoming = new Map(areas.map((a) => [a.id, a]));
+                const kept = prev.serviceAreas.filter((a) => !incoming.has(a.id));
+                return { ...prev, serviceAreas: [...kept, ...areas] };
+              })
+            }
             {...saveProps}
           />
         )}

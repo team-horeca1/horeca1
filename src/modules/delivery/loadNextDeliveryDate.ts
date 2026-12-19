@@ -33,6 +33,7 @@ export async function loadNextDeliveryDate(opts: {
         deliversSat: true,
         deliversSun: true,
         cutoffTime: true,
+        cutoffDaysBefore: true,
       },
     }),
     prisma.vendor.findUnique({

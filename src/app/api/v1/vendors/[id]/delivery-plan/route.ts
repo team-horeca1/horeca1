@@ -1,11 +1,13 @@
 // GET /api/v1/vendors/[id]/delivery-plan?pincode=XXXXXX
 // Returns available delivery modes + computed supplier-delivery date for checkout.
 
+import { renderTemplate } from '@/lib/deliveryMessageTemplates';
+import { getDeliveryTemplates } from '@/modules/delivery/deliveryTemplates.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, Errors } from '@/middleware/errorHandler';
 import {
-  computeNextDeliveryDate,
+  computeDeliveryQuote,
   toLocalYmd,
 } from '@/modules/delivery/nextDeliveryDate';
 
@@ -43,6 +45,7 @@ export async function GET(req: NextRequest) {
           deliversSat: true,
           deliversSun: true,
           cutoffTime: true,
+          cutoffDaysBefore: true,
           thirdPartyDeliveryAvailable: true,
         },
       }),
@@ -59,6 +62,7 @@ export async function GET(req: NextRequest) {
 
     if (!vendor) throw Errors.notFound('Vendor');
 
+    const templates = await getDeliveryTemplates();
     const orderAt = new Date();
     const holidayDates = holidays.map((h) => h.holidayDate.toISOString().slice(0, 10));
 
@@ -75,23 +79,36 @@ export async function GET(req: NextRequest) {
 
     let supplierDeliveryDate: string | null = null;
     let supplierDeliveryMessage: string | null = null;
+    let supplierCutoffAt: string | null = null;
 
     if (area && hasSupplierDays) {
-      const next = computeNextDeliveryDate({
+      const quote = computeDeliveryQuote({
         plan: area,
         orderAt,
         deliverThroughPublicHolidays: vendor.deliverThroughPublicHolidays,
         holidayDates,
       });
-      if (next) {
+      if (quote) {
+        const next = quote.date;
         supplierDeliveryDate = toLocalYmd(next);
+        supplierCutoffAt = quote.cutoffAt.toISOString();
+        const mins = Math.max(0, Math.round((quote.cutoffAt.getTime() - orderAt.getTime()) / 60000));
+        const left =
+          mins >= 1440
+            ? `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`
+            : mins >= 60
+              ? `${Math.floor(mins / 60)}h ${mins % 60}m`
+              : `${mins}m`;
         const weekday = next.toLocaleDateString('en-IN', { weekday: 'short' });
         const pretty = next.toLocaleDateString('en-IN', {
           day: 'numeric',
           month: 'short',
           year: 'numeric',
         });
-        supplierDeliveryMessage = `Supplier delivery. Earliest delivery is ${weekday}, ${pretty}.`;
+        supplierDeliveryMessage = renderTemplate(templates.checkoutSupplier, {
+          date: `${weekday}, ${pretty}`,
+          timeLeft: left,
+        });
       }
     }
 
@@ -100,6 +117,7 @@ export async function GET(req: NextRequest) {
       title: string;
       description: string;
       deliveryDate: string | null;
+      cutoffAt?: string | null;
     }> = [];
 
     if (hasSupplierDays && supplierDeliveryDate) {
@@ -108,6 +126,7 @@ export async function GET(req: NextRequest) {
         title: 'Supplier Delivery',
         description: supplierDeliveryMessage!,
         deliveryDate: supplierDeliveryDate,
+        cutoffAt: supplierCutoffAt,
       });
     }
 
@@ -115,8 +134,7 @@ export async function GET(req: NextRequest) {
       modes.push({
         mode: 'third_party',
         title: '3rd-Party Delivery',
-        description:
-          "Need it faster? Book a ride on Porter, Rapido, or any delivery app you prefer. We'll notify you once your order is packed — you pay the delivery partner directly.",
+        description: templates.checkoutRider,
         deliveryDate: null,
       });
     }

@@ -319,6 +319,8 @@ model Vendor {
   // Delivery Plan — supplier-level toggles (not per pincode).
   selfPickupOffered              Boolean @default(false) @map("self_pickup_offered")
   deliverThroughPublicHolidays   Boolean @default(false) @map("deliver_through_public_holidays")
+  // Supplier delivery defaults: { days:{mon..sun}, cutoffTime, sameDay, sameDayCutoffTime }.
+  deliveryDefaults               Json?   @map("delivery_defaults")
   fssaiNumber           String? @map("fssai_number") @db.VarChar(50)
   udyamNumber           String? @map("udyam_number") @db.VarChar(50)
   cinNumber             String? @map("cin_number") @db.VarChar(50)
@@ -338,6 +340,18 @@ model Vendor {
   @@index([userId])
   @@index([businessAccountId])
   @@map("vendors")
+}
+
+/// One-off safety copy of cut-off values taken before the 18 Dec 2026 policy change. Safe to drop later.
+model ServiceAreaCutoffBackup {
+  id               String   @id @db.Uuid
+  vendorId         String   @map("vendor_id") @db.Uuid
+  pincode          String   @db.VarChar(10)
+  cutoffTime       String   @map("cutoff_time") @db.VarChar(10)
+  cutoffDaysBefore Int      @map("cutoff_days_before")
+  backedUpAt       DateTime @default(now()) @map("backed_up_at")
+
+  @@map("service_area_cutoff_backups")
 }
 
 model ServiceArea {
@@ -361,6 +375,13 @@ model ServiceArea {
   deliversSun                   Boolean  @default(false) @map("delivers_sun")
   cutoffTime                    String   @default("16:00") @map("cutoff_time") @db.VarChar(10)
   thirdPartyDeliveryAvailable   Boolean  @default(false) @map("third_party_delivery_available")
+  // 0 = orders for a delivery day close on that day, 1 = the day before, 2 = two days before.
+  cutoffDaysBefore              Int      @default(0) @map("cutoff_days_before")
+  // Per-pincode minimum order value. Null = use the supplier's minimum order value.
+  minOrderValue                 Decimal? @map("min_order_value") @db.Decimal(10, 2)
+  // Retired: replaced by cutoffDaysBefore. Kept until a later clean-up migration.
+  sameDayAvailable              Boolean? @map("same_day_available")
+  sameDayCutoffTime             String?  @map("same_day_cutoff_time") @db.VarChar(10)
 
   vendor Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   outlet Outlet? @relation("ServiceAreaOutlet", fields: [outletId], references: [id], onDelete: Cascade)
@@ -3711,6 +3732,8 @@ model PlatformSetting {
   defaultDeliversSat    Boolean  @default(false) @map("default_delivers_sat")
   defaultDeliversSun    Boolean  @default(false) @map("default_delivers_sun")
   defaultCutoffTime     String   @default("16:00") @map("default_cutoff_time") @db.VarChar(10)
+  // Admin-edited customer delivery wording. Missing keys fall back to code defaults.
+  deliveryMessageTemplates Json? @map("delivery_message_templates")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 

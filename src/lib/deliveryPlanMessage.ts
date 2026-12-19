@@ -1,6 +1,7 @@
 /**
  * Shared Delivery Plan helpers (message preview, day keys).
  */
+import { DEFAULT_TEMPLATES, renderTemplate, type DeliveryMessageTemplates } from '@/lib/deliveryMessageTemplates';
 
 export const DELIVERY_DAY_KEYS = [
   'deliversMon',
@@ -79,14 +80,19 @@ export function buildDeliveryPreview(opts: {
   thirdPartyDeliveryAvailable: boolean;
   days: DeliveryPlanDays;
   cutoffTime: string;
+  /** 0 = orders close on the delivery day itself, 1 = the day before, 2 = two days before. */
+  cutoffDaysBefore?: number;
+  /** Admin-edited wording. Defaults apply when omitted. */
+  templates?: DeliveryMessageTemplates;
 }): DeliveryPreview {
-  if (opts.thirdPartyDeliveryAvailable) {
+  const tpl = opts.templates ?? DEFAULT_TEMPLATES;
+  const hasDays = selectedDayLabels(opts.days).length > 0;
+  if (opts.thirdPartyDeliveryAvailable && !hasDays) {
     return {
       kind: 'third_party',
       title: '3rd-party delivery available',
       subtitle: 'Customers can choose partner dispatch at checkout',
-      message:
-        "3rd-party delivery available in your pincode — order now and we'll dispatch via Porter, Rapido, or a partner of your choice.",
+      message: tpl.riderOnly,
     };
   }
   const names = selectedDayLabels(opts.days);
@@ -95,15 +101,25 @@ export function buildDeliveryPreview(opts: {
       kind: 'none',
       title: 'No delivery days set',
       subtitle: 'Customers won’t see supplier delivery for this pincode',
-      message: 'No delivery days set for this pincode yet.',
+      message: tpl.noDays,
     };
   }
   const cutoff = formatCutoffDisplay(opts.cutoffTime);
+  const before = opts.cutoffDaysBefore ?? 0;
+  const cutoffLine =
+    before === 0
+      ? renderTemplate(tpl.cutoffSameDay, { cutoff })
+      : before === 1
+        ? renderTemplate(tpl.cutoffDayBefore, { cutoff })
+        : renderTemplate(tpl.cutoffDaysBefore, { cutoff, n: before });
+  const parts = [cutoffLine];
+  if (opts.thirdPartyDeliveryAvailable) parts.push(tpl.riderAddon);
+  const headline = renderTemplate(tpl.scheduleTitle, { days: names.join(', ') });
   return {
     kind: 'schedule',
-    title: `Next delivery: ${names.join(', ')}`,
-    subtitle: `Orders by ${cutoff}`,
-    message: `Next delivery: ${names.join(', ')} (order by ${cutoff})`,
+    title: headline,
+    subtitle: parts.join(' · '),
+    message: `${headline} (${parts.join('; ')})`,
   };
 }
 

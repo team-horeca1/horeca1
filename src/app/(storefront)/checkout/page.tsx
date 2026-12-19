@@ -1,5 +1,6 @@
 'use client';
 
+import { movShortfall } from '@/modules/delivery/movCheck';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { payableTotal } from '@/lib/invoiceRounding';
 import { RoundOffLine } from '@/components/ui/RoundOffLine';
@@ -1220,7 +1221,7 @@ function CheckoutPageContent() {
                         {groups.map((group) => {
                             const belowMov = !group.meetsMinOrder;
                             const isSelected = !excludedVendorIds.has(group.vendorId) && !belowMov;
-                            const movGap = Math.max(0, (group.minOrderValue || 0) - group.subtotal);
+                            const movGap = movShortfall(group.subtotal, group.minOrderValue || 0);
                             return (
                             <div
                                 key={group.vendorId}
@@ -1266,7 +1267,7 @@ function CheckoutPageContent() {
                                                 if (free > 0) {
                                                     return `${paid} paid + ${free} free · ${group.promoSummary?.promotionName ?? 'Offer applied'}`;
                                                 }
-                                                return `${group.items.length} item${group.items.length > 1 ? 's' : ''} · Min ₹${(group.minOrderValue || 0).toLocaleString('en-IN')}`;
+                                                return `${group.items.length} item${group.items.length > 1 ? 's' : ''} · Min ₹${(group.minOrderValue || 0).toLocaleString('en-IN')}${group.movPincode ? ` for ${group.movPincode}` : ''}`;
                                             })()}
                                         </p>
                                     </div>

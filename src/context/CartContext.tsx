@@ -1,5 +1,6 @@
 'use client';
 
+import { meetsMov } from '@/modules/delivery/movCheck';
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { VendorProduct, CartItem, VendorCartGroup, BulkPriceTier, VendorPromoSummary } from '@/types';
 import { dalClient as dal } from '@/lib/dalClient';
@@ -75,6 +76,9 @@ function getEffectiveGrossPrice(basePriceGross: number, bulkPrices: BulkPriceTie
 interface ApiGroupMeta {
     subtotal: number;
     meetsMinOrder: boolean;
+    /** Effective minimum for the delivery pincode, as resolved by the server. */
+    minOrderValue?: number;
+    movPincode?: string | null;
     promoSummary?: VendorPromoSummary | null;
 }
 
@@ -95,6 +99,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
                 totalGST: 0,
                 minOrderValue: item.product.vendorMinOrderValue || 0,
                 meetsMinOrder: meta?.meetsMinOrder ?? false,
+                movPincode: meta?.movPincode ?? null,
                 promoSummary: meta?.promoSummary ?? null,
             };
         }
@@ -110,7 +115,7 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
             grouped[vId].subtotal += gross;
             grouped[vId].subtotalTaxable += taxable;
             grouped[vId].totalGST += gross - taxable;
-            grouped[vId].meetsMinOrder = grouped[vId].subtotal >= grouped[vId].minOrderValue;
+            grouped[vId].meetsMinOrder = meetsMov(grouped[vId].subtotal, grouped[vId].minOrderValue);
         } else {
             grouped[vId].subtotalTaxable += taxable;
             grouped[vId].totalGST += gross - taxable;
@@ -122,6 +127,8 @@ function buildGroups(cart: CartItemWithId[], apiGroupMeta: Record<string, ApiGro
             const meta = apiGroupMeta[g.vendorId];
             g.subtotal = meta.subtotal;
             g.meetsMinOrder = meta.meetsMinOrder;
+            if (meta.minOrderValue !== undefined) g.minOrderValue = meta.minOrderValue;
+            g.movPincode = meta.movPincode ?? null;
             g.promoSummary = meta.promoSummary ?? null;
         }
     }
@@ -142,6 +149,8 @@ function parseApiCart(apiData: { vendorGroups: unknown[]; total: number }): {
             groupMeta[vendorId] = {
                 subtotal: Number(group.subtotal) || 0,
                 meetsMinOrder: Boolean(group.meetsMov),
+                minOrderValue: Number(groupVendor.minOrderValue) || 0,
+                movPincode: (group.movPincode as string | null | undefined) ?? null,
                 promoSummary: (group.promoSummary as VendorPromoSummary | null | undefined) ?? null,
             };
         }
@@ -575,6 +584,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         }, 280);
         qtySyncTimerRef.current.set(productId, timer);
     }, [isLoggedIn, shouldUseServerCart, applyApiCart]);
+
+    // The delivery address drives per-pincode minimums and location prices on the server, so a
+    // changed address needs a fresh cart. Skipped while a quantity edit is still being saved.
+    useEffect(() => {
+        if (!isLoggedIn || !shouldUseServerCart || buyerImpersonating) return;
+        const reload = () => {
+            if (qtySyncTimerRef.current.size > 0) return;
+            dal.cart.get()
+                .then((apiData) => applyApiCart(apiData as { vendorGroups: unknown[]; total: number }))
+                .catch(() => {});
+        };
+        window.addEventListener('horeca-delivery-address-changed', reload);
+        return () => window.removeEventListener('horeca-delivery-address-changed', reload);
+    }, [isLoggedIn, shouldUseServerCart, buyerImpersonating, applyApiCart]);
 
     useEffect(() => {
         const timers = qtySyncTimerRef.current;
