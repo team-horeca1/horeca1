@@ -192,6 +192,8 @@ export interface VendorCartGroup {
     totalGST: number;        // GST portion = subtotal - subtotalTaxable
     minOrderValue: number;
     meetsMinOrder: boolean;
+    /** Set when the minimum comes from this pincode's own amount rather than the supplier default. */
+    movPincode?: string | null;
     promoSummary?: VendorPromoSummary | null;
 }
 

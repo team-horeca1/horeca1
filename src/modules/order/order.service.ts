@@ -1,4 +1,4 @@
-import { effectiveMov, loadPincodeMovByVendor } from '@/modules/delivery/effectiveMov';
+import { effectiveMov, loadPincodeMovByVendor, meetsMov } from '@/modules/delivery/effectiveMov';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { Prisma, type OrderStatus } from '@prisma/client';
@@ -614,7 +614,7 @@ export class OrderService {
             Number(vendor.minOrderValue),
             (await loadPincodeMovByVendor([vendor.id], deliveryGeo?.pincode ?? outlet.pincode)).get(vendor.id),
           );
-          if (subtotal < mov) throw Errors.belowMOV(storeDisplayName(vendor), mov, subtotal);
+          if (!meetsMov(subtotal, mov)) throw Errors.belowMOV(storeDisplayName(vendor), mov, subtotal);
         }
 
         // 4a. Pick the best active vendor promotion (pct_discount or flat_discount)
@@ -1271,7 +1271,7 @@ export class OrderService {
         Number(vendor.minOrderValue),
         (await loadPincodeMovByVendor([vendor.id], confirmPin)).get(vendor.id),
       );
-      if (Number(order.subtotal) < confirmMov) {
+      if (!meetsMov(Number(order.subtotal), confirmMov)) {
         throw Errors.belowMOV(storeDisplayName(vendor), confirmMov, Number(order.subtotal));
       }
 
@@ -1631,7 +1631,7 @@ export class OrderService {
         Number(newVendor.minOrderValue),
         (await loadPincodeMovByVendor([newVendor.id], subPin)).get(newVendor.id),
       );
-      if (subtotal < subMov) throw Errors.belowMOV(storeDisplayName(newVendor), subMov, subtotal);
+      if (!meetsMov(subtotal, subMov)) throw Errors.belowMOV(storeDisplayName(newVendor), subMov, subtotal);
 
       const fulfillOutlet = await this.orderFulfillmentOutletId(order, tx);
       const newFulfillOutlet = await this.fulfillmentRouter.resolveFulfillmentOutlet({

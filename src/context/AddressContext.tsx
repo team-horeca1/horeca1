@@ -242,6 +242,7 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
     // The server reads `h1_addr` (a SavedAddress id) to drive location-based
     // pricing off the chosen "Deliver to" address. Only real DB ids (UUIDs)
     // are written; guest/local ids are ignored so they never mislead pricing.
+    const lastCookieIdRef = useRef<string | null>(null);
     useEffect(() => {
         try {
             const id = selectedAddress?.id;
@@ -249,6 +250,12 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
             document.cookie = isDbId
                 ? `h1_addr=${id}; path=/; max-age=31536000; SameSite=Lax`
                 : 'h1_addr=; path=/; max-age=0; SameSite=Lax';
+            // Cart minimums and prices depend on this cookie, so tell the cart to reload once it changes.
+            const written = isDbId ? id : null;
+            if (lastCookieIdRef.current !== written) {
+                lastCookieIdRef.current = written;
+                window.dispatchEvent(new Event('horeca-delivery-address-changed'));
+            }
         } catch { /* ignore */ }
     }, [selectedAddress]);
 

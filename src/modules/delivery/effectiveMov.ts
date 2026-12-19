@@ -35,3 +35,17 @@ export async function loadPincodeMovByVendor(
   });
   return pickPincodeMovByVendor(rows);
 }
+
+/**
+ * Does an order value meet the minimum? The customer pays, and the supplier invoices, the amount
+ * rounded to a whole rupee, so that rounded amount is what the minimum is checked against.
+ * Stored prices are before GST, which can leave a 3 x Rs 400 cart at 1199.99 against a Rs 1200 minimum.
+ */
+export function meetsMov(subtotal: number, mov: number): boolean {
+  if (!(mov > 0)) return true;
+  // Same rule as the invoice total: .01 to .49 rounds down, .50 to .99 rounds up. Whole paise avoid float noise.
+  const paise = Math.round(subtotal * 100);
+  const rupees = Math.floor(paise / 100);
+  const rounded = paise - rupees * 100 >= 50 ? rupees + 1 : rupees;
+  return rounded >= mov;
+}
