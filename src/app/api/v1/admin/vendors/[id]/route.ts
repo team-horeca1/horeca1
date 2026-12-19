@@ -5,6 +5,7 @@
 //      or deactivates misbehaving vendors. Emits VendorOnboarded on first verification.
 // PROTECTED: Admin only
 
+import { syncVendorPincodes } from '@/modules/delivery/syncServiceAreas';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
@@ -366,26 +367,8 @@ export const PATCH = adminOnly(async (req: NextRequest, ctx) => {
       // Sync Service Areas
       if (hasServiceAreas && Array.isArray(body.serviceAreas)) {
         const incomingAreas: { pincode: string; isActive?: boolean }[] = body.serviceAreas;
-        const uniquePincodes = Array.from(new Set(incomingAreas.map(sa => sa.pincode.trim()).filter(Boolean)));
-
-        // Delete existing service areas for this vendor
-        await tx.serviceArea.deleteMany({
-          where: { vendorId: id }
-        });
-
-        // Insert updated list
-        if (uniquePincodes.length > 0) {
-          await tx.serviceArea.createMany({
-            data: uniquePincodes.map(pincode => {
-              const incoming = incomingAreas.find(sa => sa.pincode.trim() === pincode);
-              return {
-                vendorId: id,
-                pincode,
-                isActive: incoming?.isActive !== false
-              };
-            })
-          });
-        }
+        // Keep each existing row (its MOV, cut-off, days, rider) and change only what differs.
+        await syncVendorPincodes(tx, id, incomingAreas);
       }
 
       // Sync Delivery Slots

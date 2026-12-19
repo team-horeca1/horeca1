@@ -2,6 +2,7 @@
  * Supplier Business + Online Store CRUD (Section 1 Foundation).
  */
 
+import { syncVendorPincodes } from '@/modules/delivery/syncServiceAreas';
 import { prisma } from '@/lib/prisma';
 import { personFirstCustomerLabel } from '@/lib/customerLabel';
 import { Errors } from '@/middleware/errorHandler';
@@ -660,21 +661,15 @@ export async function updateOnlineStore(
   }
 
   if (input.serviceablePincodes !== undefined) {
-    const uniquePincodes = Array.from(
-      new Set(input.serviceablePincodes.map((p) => p.trim()).filter(Boolean)),
+    // Keeps each existing row's own settings (MOV, cut-off, days); only adds and removes pincodes.
+    await prisma.$transaction((tx) =>
+      syncVendorPincodes(
+        tx,
+        vendorId,
+        input.serviceablePincodes!.map((pincode) => ({ pincode })),
+        vendor.defaultOutletId,
+      ),
     );
-    await prisma.serviceArea.deleteMany({ where: { vendorId } });
-    if (uniquePincodes.length > 0) {
-      await prisma.serviceArea.createMany({
-        data: uniquePincodes.map((pincode) => ({
-          vendorId,
-          outletId: vendor.defaultOutletId,
-          pincode,
-          isActive: true,
-        })),
-        skipDuplicates: true,
-      });
-    }
   }
 
   return updated;
