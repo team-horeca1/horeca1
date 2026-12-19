@@ -5,7 +5,6 @@
  */
 
 import { prisma } from '@/lib/prisma';
-import { roundInvoiceTotal } from '@/lib/invoiceRounding';
 
 export function effectiveMov(supplierMov: number, pincodeMov: number | null | undefined): number {
   if (pincodeMov === null || pincodeMov === undefined || Number.isNaN(pincodeMov)) return supplierMov;
@@ -44,5 +43,9 @@ export async function loadPincodeMovByVendor(
  */
 export function meetsMov(subtotal: number, mov: number): boolean {
   if (!(mov > 0)) return true;
-  return roundInvoiceTotal(subtotal).rounded >= mov;
+  // Same rule as the invoice total: .01 to .49 rounds down, .50 to .99 rounds up. Whole paise avoid float noise.
+  const paise = Math.round(subtotal * 100);
+  const rupees = Math.floor(paise / 100);
+  const rounded = paise - rupees * 100 >= 50 ? rupees + 1 : rupees;
+  return rounded >= mov;
 }
